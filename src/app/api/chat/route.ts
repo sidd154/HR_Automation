@@ -1,0 +1,192 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { createClient } from "@/lib/supabase/server";
+import { getSessionUser } from "@/lib/auth";
+import { isLocalMode } from "@/lib/mode";
+import { readLocalDb } from "@/lib/local-store";
+import { ollamaChat, type OllamaMessage } from "@/lib/ollama";
+import type { ResumeAttachmentCard } from "@/lib/types";
+
+export const maxDuration = 60;
+
+const ChatSchema = z.object({
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(["user", "assistant"]),
+        content: z.string().min(1),
+      })
+    )
+    .min(1),
+  job_id: z.string().optional().nullable(),
+});
+
+export async function POST(request: Request) {
+  const user = await getSessionUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const body = await request.json().catch(() => null);
+  const parsed = ChatSchema.safeParse(body);
+  if (!parsed.success) return NextResponse.json({ error: "Invalid chat request" }, { status: 400 });
+
+  const lastUserMessage = parsed.data.messages[parsed.data.messages.length - 1]?.content || "";
+
+  let jobsList: Array<{ id: string; title: string; status: string; location: string | null; description: string }> = [];
+  let list: Array<{
+    id: string;
+    job_id: string;
+    full_name: string;
+    email: string | null;
+    status: "pending" | "shortlisted" | "not_selected" | "error";
+    match_score: number | null;
+    reasoning: string | null;
+    strengths: string[];
+    gaps: string[];
+    resume_filename: string;
+    resume_text: string;
+    job_title: string;
+  }> = [];
+
+  if (isLocalMode()) {
+    const db = readLocalDb();
+    const activeJobs = db.jobs.filter((j) => j.status !== "archived");
+    const activeJobIds = new Set(activeJobs.map((j) => j.id));
+    jobsList = parsed.data.job_id
+      ? activeJobs.filter((j) => j.id === parsed.data.job_id)
+      : activeJobs;
+    const rawCandidates = parsed.data.job_id
+      ? db.candidates.filter((c) => c.job_id === parsed.data.job_id && activeJobIds.has(c.job_id))
+      : db.candidates.filter((c) => activeJobIds.has(c.job_id));
+    list = rawCandidates
+      .sort((a, b) => (b.match_score ?? -1) - (a.match_score ?? -1))
+      .slice(0, 60)
+      .map((c) => ({
+        ...c,
+        job_title: activeJobs.find((j) => j.id === c.job_id)?.title || "Role",
+      }));
+  } else {
+    const supabase = await createClient();
+    let jobsQuery = supabase
+      .from("jobs")
+      .select("id, title, status, location, description")
+      .neq("status", "archived");
+    if (parsed.data.job_id) jobsQuery = jobsQuery.eq("id", parsed.data.job_id);
+    const { data: jobs } = await jobsQuery;
+    jobsList = jobs || [];
+
+    let candidatesQuery = supabase
+      .from("candidates")
+      .select("id, job_id, full_name, email, status, match_score, reasoning, strengths, gaps, resume_filename, resume_text, jobs!inner(title, status)")
+      .neq("jobs.status", "archived")
+      .order("match_score", { ascending: false, nullsFirst: false })
+      .limit(60);
+    if (parsed.data.job_id) candidatesQuery = candidatesQuery.eq("job_id", parsed.data.job_id);
+    const { data: candidates } = await candidatesQuery;
+    list = (candidates || []).map((c) => ({
+      id: c.id,
+      job_id: c.job_id,
+      full_name: c.full_name,
+      email: c.email,
+      status: c.status,
+      match_score: c.match_score,
+      reasoning: c.reasoning,
+      strengths: Array.isArray(c.strengths) ? c.strengths : [],
+      gaps: Array.isArray(c.gaps) ? c.gaps : [],
+      resume_filename: c.resume_filename,
+      resume_text: c.resume_text || "",
+      job_title: Array.isArray(c.jobs)
+        ? c.jobs[0]?.title || "Role"
+        : (c.jobs as { title?: string } | null)?.title || "Role",
+    }));
+  }
+
+  const lowerMsg = lastUserMessage.toLowerCase();
+  const matchedCandidates = list.filter((c) => {
+    const full = c.full_name.toLowerCase().trim();
+    if (!full) return false;
+    if (lowerMsg.includes(full)) return true;
+    const parts = full.split(/\s+/).filter((p) => p.length >= 3);
+    return parts.some((part) =>
+      new RegExp(`\\b${part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(lastUserMessage)
+    );
+  });
+
+  const wantsResume = /(pull\s*up|show|open|view|fetch|get|display|attach|send)\b[\s\S]*\b(resume|cv|pdf|profile)\b|\b(resume|cv|pdf)\b[\s\S]*\b(for|of)\b/i.test(
+    lastUserMessage
+  );
+
+  const contextLines: string[] = ["=== JOB POSTINGS ==="];
+  for (const j of jobsList) {
+    contextLines.push(
+      `- [${j.status.toUpperCase()}] ${j.title} (${j.location || "Location unspecified"}): ${j.description.slice(0, 600)}`
+    );
+  }
+  contextLines.push("\n=== CANDIDATES ===");
+  for (const c of list) {
+    contextLines.push(
+      `ID: ${c.id} | Name: ${c.full_name} | Job: ${c.job_title} | Status: ${c.status} | Score: ${c.match_score ?? "N/A"}/100 | Email: ${c.email || "—"} | Reasoning: ${c.reasoning || "—"} | Strengths: ${c.strengths.join("; ")} | Gaps: ${c.gaps.join("; ")}`
+    );
+    if (matchedCandidates.some((m) => m.id === c.id) && c.resume_text) {
+      contextLines.push(`  [Full Resume Excerpt for ${c.full_name}]: ${c.resume_text.slice(0, 3500)}`);
+    }
+  }
+
+  const systemPrompt = `You are the Pixel Studios HR Recruiting Assistant powered by DeepSeek.
+Answer strictly using the job postings and candidate screening data provided below.
+- When asked why a candidate was rejected or shortlisted, cite their exact score, strengths, gaps, and reasoning against the job description.
+- When asked to compare candidates, produce a clear, structured comparison.
+- When asked to pull up a candidate's resume, confirm you've attached their interactive resume card below and give a brief snapshot of their profile.
+- Never invent candidate details that are not in the data. If no candidates are uploaded yet, tell the user clearly.
+- Format your responses cleanly with short paragraphs, bullet points, or compact tables — do not output raw HTML tags.
+
+Also, if the user asks to view/pull up one or more specific candidates' resumes (or asks in detail about a single candidate's resume), end your reply with a marker line on its own:
+RESUME_IDS: <comma-separated candidate IDs>
+Do NOT mention the marker format in prose.
+
+${contextLines.join("\n")}`;
+
+  const llmMessages: OllamaMessage[] = [
+    { role: "system", content: systemPrompt },
+    ...parsed.data.messages.slice(-10).map((m) => ({ role: m.role, content: m.content })),
+  ];
+
+  try {
+    const { content, model } = await ollamaChat(llmMessages, { temperature: 0.2 });
+    let replyText = content;
+    const idSet = new Set<string>();
+
+    const markerMatch = replyText.match(/\n?RESUME_IDS:\s*([^\n]+)$/i);
+    if (markerMatch) {
+      replyText = replyText.replace(markerMatch[0], "").trim();
+      for (const rawId of markerMatch[1].split(",")) {
+        const clean = rawId.trim();
+        if (clean) idSet.add(clean);
+      }
+    }
+    if (wantsResume) {
+      for (const m of matchedCandidates) idSet.add(m.id);
+    }
+
+    const resumes: ResumeAttachmentCard[] = list
+      .filter((c) => idSet.has(c.id))
+      .slice(0, 4)
+      .map((c) => ({
+        id: c.id,
+        full_name: c.full_name,
+        job_title: c.job_title,
+        status: c.status,
+        match_score: c.match_score,
+        resume_filename: c.resume_filename,
+        reasoning: c.reasoning,
+        strengths: c.strengths,
+        gaps: c.gaps,
+      }));
+
+    return NextResponse.json({ reply: replyText, model, resumes });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to reach Ollama DeepSeek API." },
+      { status: 500 }
+    );
+  }
+}

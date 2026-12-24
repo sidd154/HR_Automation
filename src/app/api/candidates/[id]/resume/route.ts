@@ -1,0 +1,66 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { getSessionUser } from "@/lib/auth";
+import { isLocalMode } from "@/lib/mode";
+import { readLocalDb, readLocalResumeFile } from "@/lib/local-store";
+import { isValidUuid } from "@/lib/utils";
+
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { id } = await context.params;
+  if (!isValidUuid(id)) return NextResponse.json({ error: "Invalid candidate ID" }, { status: 400 });
+
+  const user = await getSessionUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const download = new URL(request.url).searchParams.get("download") === "1";
+
+  if (isLocalMode()) {
+    const db = readLocalDb();
+    const candidate = db.candidates.find((c) => c.id === id);
+    if (!candidate) return NextResponse.json({ error: "Resume not found" }, { status: 404 });
+    const fileBuffer = readLocalResumeFile(candidate.resume_storage_path);
+    if (!fileBuffer) return NextResponse.json({ error: "PDF missing from local storage" }, { status: 404 });
+
+    const disposition = download
+      ? `attachment; filename="${candidate.resume_filename.replace(/"/g, "")}"`
+      : `inline; filename="${candidate.resume_filename.replace(/"/g, "")}"`;
+
+    return new NextResponse(new Uint8Array(fileBuffer), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": disposition,
+        "Cache-Control": "private, max-age=60",
+      },
+    });
+  }
+
+  const supabase = await createClient();
+  const { data: candidate, error } = await supabase
+    .from("candidates")
+    .select("resume_filename, resume_storage_path")
+    .eq("id", id)
+    .single();
+  if (error || !candidate) return NextResponse.json({ error: "Resume not found" }, { status: 404 });
+
+  const { data: blob, error: dlError } = await supabase.storage
+    .from("resumes")
+    .download(candidate.resume_storage_path);
+  if (dlError || !blob) return NextResponse.json({ error: "Could not load PDF from storage" }, { status: 500 });
+
+  const disposition = download
+    ? `attachment; filename="${candidate.resume_filename.replace(/"/g, "")}"`
+    : `inline; filename="${candidate.resume_filename.replace(/"/g, "")}"`;
+
+  return new NextResponse(await blob.arrayBuffer(), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": disposition,
+      "Cache-Control": "private, max-age=60",
+    },
+  });
+}

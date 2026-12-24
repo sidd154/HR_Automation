@@ -5,6 +5,7 @@ import { FileText, CheckCircle2, XCircle, AlertTriangle, Trash2, Tag } from "luc
 import type { Candidate, CandidateHrTag } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { ResumeModal } from "./ResumeModal";
+import { CandidateDetailModal } from "./CandidateDetailModal";
 
 export function CandidateTable({
   candidates,
@@ -16,6 +17,7 @@ export function CandidateTable({
   onChanged?: () => void;
 }) {
   const [selectedResume, setSelectedResume] = useState<Candidate | null>(null);
+  const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   async function toggleHrTag(candidate: Candidate, target: "selected" | "rejected") {
@@ -73,8 +75,17 @@ export function CandidateTable({
               return (
                 <tr key={c.id} className="hover:bg-neutral-50/70 align-top">
                   <td className="px-4 py-3.5 min-w-[170px]">
-                    <div className="font-semibold text-[#111111]">{c.full_name}</div>
-                    {c.email && <div className="text-xs text-neutral-500">{c.email}</div>}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCandidate(c)}
+                      className="text-left group cursor-pointer"
+                      title="Click to view submitted application fields"
+                    >
+                      <div className="font-semibold text-[#111111] group-hover:text-[#F27127] group-hover:underline transition">
+                        {c.full_name}
+                      </div>
+                      {c.email && <div className="text-xs text-neutral-500">{c.email}</div>}
+                    </button>
                     <div className="mt-1 inline-block text-[11px] px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600">
                       {c.source === "apply_link" ? "Apply Link" : "PDF Upload"}
                     </div>
@@ -220,6 +231,17 @@ export function CandidateTable({
           </tbody>
         </table>
       </div>
+
+      {selectedCandidate && (
+        <CandidateDetailModal
+          candidate={selectedCandidate}
+          onClose={() => setSelectedCandidate(null)}
+          onViewResume={(cand) => {
+            setSelectedCandidate(null);
+            setSelectedResume(cand);
+          }}
+        />
+      )}
 
       {selectedResume && (
         <ResumeModal

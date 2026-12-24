@@ -20,7 +20,7 @@ export async function POST(request: Request) {
     password !== LOCAL_DEFAULT_PASSWORD
   ) {
     return NextResponse.json(
-      { error: `Invalid credentials. Local login is ${LOCAL_DEFAULT_EMAIL} / ${LOCAL_DEFAULT_PASSWORD}` },
+      { error: "Invalid email or password." },
       { status: 401 }
     );
   }

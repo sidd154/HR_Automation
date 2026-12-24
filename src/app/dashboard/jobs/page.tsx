@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Plus, Copy, Check, ArrowRight, Loader2, X, Trash2, ExternalLink, Search, Archive, RotateCcw } from "lucide-react";
 import type { FormFieldConfig, FormFieldType, Job, JobStatus } from "@/lib/types";
 import { DEFAULT_FORM_FIELDS, slugifyFieldKey } from "@/lib/form-defaults";
+import { copyTextToClipboard } from "@/lib/utils";
 
 interface JobWithCounts extends Job {
   counts: { total: number; shortlisted: number; not_selected: number };
@@ -179,9 +180,9 @@ export default function JobsPage() {
       .some((v) => String(v).toLowerCase().includes(q));
   });
 
-  function copyApplyLink(job: JobWithCounts) {
+  async function copyApplyLink(job: JobWithCounts) {
     const url = `${window.location.origin}/apply/${job.slug || job.id}`;
-    void navigator.clipboard.writeText(url);
+    await copyTextToClipboard(url);
     setCopiedId(job.id);
     setTimeout(() => setCopiedId(null), 2000);
   }

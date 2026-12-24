@@ -16,6 +16,7 @@ import {
   ChevronUp,
 } from "lucide-react";
 import type { Candidate, Job } from "@/lib/types";
+import { copyTextToClipboard } from "@/lib/utils";
 import { UploadDropzone } from "@/components/UploadDropzone";
 import { CandidateTable } from "@/components/CandidateTable";
 
@@ -51,9 +52,9 @@ export default function JobDetailPage() {
     void load();
   }, [load]);
 
-  function copyLink() {
+  async function copyLink() {
     const url = `${window.location.origin}/apply/${job?.slug || jobId}`;
-    void navigator.clipboard.writeText(url);
+    await copyTextToClipboard(url);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }

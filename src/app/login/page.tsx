@@ -11,7 +11,7 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [localMode, setLocalMode] = useState<boolean | null>(null);
+  const [localMode, setLocalMode] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -19,9 +19,6 @@ export default function LoginPage() {
       .then((r) => r.json())
       .then((d) => {
         setLocalMode(Boolean(d.local_mode));
-        if (d.local_mode && d.default_email) {
-          setEmail(d.default_email);
-        }
       })
       .catch(() => setLocalMode(false));
   }, []);
@@ -63,17 +60,9 @@ export default function LoginPage() {
           <PixelLogo className="h-[56px]" />
         </div>
 
-        {localMode && (
-          <div className="mb-4 rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs text-emerald-800">
-            <strong>Local Test Mode Active</strong> — using AI Analysis + local file storage. Sign in with{" "}
-            <code className="font-mono bg-emerald-100 px-1 rounded">hr@pixel-studios.com</code> /{" "}
-            <code className="font-mono bg-emerald-100 px-1 rounded">admin</code>.
-          </div>
-        )}
-
         <form onSubmit={handleLogin} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+            <label className="block text-xs font-medium text-neutral-700 mb-1.5">
               HR Email
             </label>
             <input
@@ -82,12 +71,12 @@ export default function LoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="hr@pixel-studios.com"
-              className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/20"
+              className="w-full rounded-lg border border-neutral-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#F27127]/30"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+            <label className="block text-xs font-medium text-neutral-700 mb-1.5">
               Password
             </label>
             <input
@@ -96,7 +85,7 @@ export default function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/20"
+              className="w-full rounded-lg border border-neutral-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#F27127]/30"
             />
           </div>
 
@@ -116,10 +105,6 @@ export default function LoginPage() {
             Sign in to HR Dashboard
           </button>
         </form>
-
-        <p className="mt-5 text-xs text-slate-500 text-center">
-          {localMode ? "Switch to Supabase anytime by adding Vercel env vars." : "HR accounts are managed in Supabase Auth."}
-        </p>
       </div>
     </main>
   );

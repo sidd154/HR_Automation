@@ -39,19 +39,28 @@ export async function GET() {
 
   if (isLocalMode()) {
     const db = readLocalDb();
-    return NextResponse.json({
-      jobs: db.jobs.map((job) => {
-        const list = db.candidates.filter((c) => c.job_id === job.id);
-        return {
-          ...job,
-          counts: {
-            total: list.length,
-            shortlisted: list.filter((c) => c.status === "shortlisted").length,
-            not_selected: list.filter((c) => c.status === "not_selected").length,
-          },
-        };
-      }),
+    const enriched = db.jobs.map((job) => {
+      const list = db.candidates.filter((c) => c.job_id === job.id);
+      const lastCheckedMs = job.last_checked_at ? new Date(job.last_checked_at).getTime() : 0;
+      const newCount = list.filter((c) => new Date(c.created_at).getTime() > lastCheckedMs).length;
+      return {
+        ...job,
+        counts: {
+          total: list.length,
+          shortlisted: list.filter((c) => c.status === "shortlisted").length,
+          not_selected: list.filter((c) => c.status === "not_selected").length,
+          new_count: newCount,
+        },
+      };
     });
+    // Sort jobs with newly applied candidates since last checked first
+    enriched.sort((a, b) => {
+      if (b.counts.new_count !== a.counts.new_count) {
+        return b.counts.new_count - a.counts.new_count;
+      }
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
+    return NextResponse.json({ jobs: enriched });
   }
 
   const supabase = await createClient();
@@ -62,21 +71,32 @@ export async function GET() {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  const { data: candidates } = await supabase.from("candidates").select("job_id, status");
-  const stats: Record<string, { total: number; shortlisted: number; not_selected: number }> = {};
+  const { data: candidates } = await supabase.from("candidates").select("job_id, status, created_at");
+  const stats: Record<string, { total: number; shortlisted: number; not_selected: number; new_count: number }> = {};
+  const lastCheckedMap = new Map(
+    (jobs || []).map((j) => [j.id, j.last_checked_at ? new Date(j.last_checked_at).getTime() : 0])
+  );
   for (const c of candidates || []) {
-    if (!stats[c.job_id]) stats[c.job_id] = { total: 0, shortlisted: 0, not_selected: 0 };
+    if (!stats[c.job_id]) stats[c.job_id] = { total: 0, shortlisted: 0, not_selected: 0, new_count: 0 };
     stats[c.job_id].total += 1;
     if (c.status === "shortlisted") stats[c.job_id].shortlisted += 1;
     if (c.status === "not_selected") stats[c.job_id].not_selected += 1;
+    const cutoff = lastCheckedMap.get(c.job_id) ?? 0;
+    if (new Date(c.created_at).getTime() > cutoff) stats[c.job_id].new_count += 1;
   }
 
-  return NextResponse.json({
-    jobs: (jobs || []).map((job) => ({
-      ...job,
-      counts: stats[job.id] || { total: 0, shortlisted: 0, not_selected: 0 },
-    })),
+  const enriched = (jobs || []).map((job) => ({
+    ...job,
+    counts: stats[job.id] || { total: 0, shortlisted: 0, not_selected: 0, new_count: 0 },
+  }));
+  enriched.sort((a, b) => {
+    if (b.counts.new_count !== a.counts.new_count) {
+      return b.counts.new_count - a.counts.new_count;
+    }
+    return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
   });
+
+  return NextResponse.json({ jobs: enriched });
 }
 
 export async function POST(request: Request) {

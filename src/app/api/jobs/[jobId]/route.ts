@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getSessionUser } from "@/lib/auth";
 import { isLocalMode } from "@/lib/mode";
 import { readLocalDb, writeLocalDb } from "@/lib/local-store";
+import { buildCombinedJobDescription } from "@/lib/form-defaults";
 import { isValidUuid } from "@/lib/utils";
 
 const FormFieldSchema = z.object({
@@ -46,12 +47,16 @@ export async function GET(
 
   if (isLocalMode()) {
     const db = readLocalDb();
-    const job = db.jobs.find((j) => j.id === lookupKey || j.slug === lookupKey.toLowerCase());
-    if (!job) return NextResponse.json({ error: "Job not found" }, { status: 404 });
+    const jobIdx = db.jobs.findIndex((j) => j.id === lookupKey || j.slug === lookupKey.toLowerCase());
+    if (jobIdx === -1) return NextResponse.json({ error: "Job not found" }, { status: 404 });
+    const job = db.jobs[jobIdx];
     const candidates = db.candidates
       .filter((c) => c.job_id === job.id)
       .sort((a, b) => (b.match_score ?? -1) - (a.match_score ?? -1));
-    return NextResponse.json({ job, candidates });
+    // Mark job as checked when HR opens it so the "new" bubble resets
+    db.jobs[jobIdx] = { ...job, last_checked_at: new Date().toISOString() };
+    writeLocalDb(db);
+    return NextResponse.json({ job: db.jobs[jobIdx], candidates });
   }
 
   const supabase = await createClient();
@@ -67,6 +72,11 @@ export async function GET(
     .eq("job_id", job.id)
     .order("match_score", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false });
+
+  await supabase
+    .from("jobs")
+    .update({ last_checked_at: new Date().toISOString() })
+    .eq("id", job.id);
 
   return NextResponse.json({ job, candidates: candidates || [] });
 }
@@ -85,20 +95,50 @@ export async function PATCH(
   const parsed = UpdateJobSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Invalid update payload" }, { status: 400 });
 
+  const patchPayload: Record<string, unknown> = {
+    ...parsed.data,
+    updated_at: new Date().toISOString(),
+  };
+  // Recompute combined description when editing content fields — NEVER modify `slug` or `id`!
+  if (
+    parsed.data.about_role !== undefined ||
+    parsed.data.responsibilities !== undefined ||
+    parsed.data.qualifications !== undefined ||
+    parsed.data.qualification_bullets !== undefined
+  ) {
+    const combined = buildCombinedJobDescription({
+      description: parsed.data.description,
+      about_role: parsed.data.about_role,
+      responsibilities: parsed.data.responsibilities,
+      qualifications: parsed.data.qualifications,
+      qualification_bullets: parsed.data.qualification_bullets,
+    });
+    if (combined.length >= 10) {
+      patchPayload.description = combined;
+    }
+  }
+
   if (isLocalMode()) {
     const db = readLocalDb();
     const idx = db.jobs.findIndex((j) => j.id === jobId);
     if (idx === -1) return NextResponse.json({ error: "Job not found" }, { status: 404 });
-    db.jobs[idx] = { ...db.jobs[idx], ...parsed.data, updated_at: new Date().toISOString() };
+    db.jobs[idx] = {
+      ...db.jobs[idx],
+      ...patchPayload,
+      id: db.jobs[idx].id,
+      slug: db.jobs[idx].slug,
+    };
     if (parsed.data.status === "open") db.settings.no_open_jobs_notified = false;
     writeLocalDb(db);
     return NextResponse.json({ job: db.jobs[idx] });
   }
 
   const supabase = await createClient();
+  delete patchPayload.slug;
+  delete patchPayload.id;
   const { data, error } = await supabase
     .from("jobs")
-    .update({ ...parsed.data, updated_at: new Date().toISOString() })
+    .update(patchPayload)
     .eq("id", jobId)
     .select("*")
     .single();

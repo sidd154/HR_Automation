@@ -2,19 +2,20 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Plus, Copy, Check, ArrowRight, Loader2, X, Trash2, ExternalLink, Search, Archive, RotateCcw } from "lucide-react";
+import { Plus, Copy, Check, ArrowRight, Loader2, X, Trash2, ExternalLink, Search, Archive, RotateCcw, Pencil } from "lucide-react";
 import type { FormFieldConfig, FormFieldType, Job, JobStatus } from "@/lib/types";
 import { DEFAULT_FORM_FIELDS, slugifyFieldKey } from "@/lib/form-defaults";
 import { copyTextToClipboard } from "@/lib/utils";
 
 interface JobWithCounts extends Job {
-  counts: { total: number; shortlisted: number; not_selected: number };
+  counts: { total: number; shortlisted: number; not_selected: number; new_count?: number };
 }
 
 export default function JobsPage() {
   const [jobs, setJobs] = useState<JobWithCounts[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
+  const [editingJob, setEditingJob] = useState<JobWithCounts | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"active" | "open" | "closed" | "archived" | "all">("active");
@@ -98,6 +99,48 @@ export default function JobsPage() {
     setNewFieldOptions("");
   }
 
+  function resetForm() {
+    setEditingJob(null);
+    setTitle("");
+    setDepartment("");
+    setLocation("Chennai");
+    setExperience("2-4 Years");
+    setSalaryRange("20-24 LPA");
+    setEmploymentType("Full-time");
+    setLinkedinUrl("");
+    setAboutRole("");
+    setResponsibilities("");
+    setQualifications("");
+    setQualificationBullets("");
+    setFormFields(DEFAULT_FORM_FIELDS);
+    setError(null);
+  }
+
+  function startEdit(job: JobWithCounts) {
+    setEditingJob(job);
+    setTitle(job.title || "");
+    setDepartment(job.department || "");
+    setLocation(job.location || "");
+    setExperience(job.experience || "");
+    setSalaryRange(job.salary_range || "");
+    setEmploymentType(job.employment_type || "Full-time");
+    setLinkedinUrl(job.linkedin_url || "");
+    setAboutRole(job.about_role || job.description || "");
+    setResponsibilities(job.responsibilities || "");
+    setQualifications(job.qualifications || "");
+    setQualificationBullets(
+      Array.isArray(job.qualification_bullets) ? job.qualification_bullets.join("\n") : ""
+    );
+    setFormFields(
+      Array.isArray(job.form_fields) && job.form_fields.length > 0
+        ? job.form_fields
+        : DEFAULT_FORM_FIELDS
+    );
+    setError(null);
+    setShowCreate(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -108,42 +151,40 @@ export default function JobsPage() {
         .map((line) => line.replace(/^[-*•]\s*/, "").trim())
         .filter(Boolean);
 
-      const res = await fetch("/api/jobs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title,
-          department,
-          location,
-          experience,
-          salary_range: salaryRange,
-          employment_type: employmentType,
-          linkedin_url: linkedinUrl,
-          about_role: aboutRole,
-          responsibilities,
-          qualifications,
-          qualification_bullets: bullets,
-          form_fields: formFields,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not create job");
+      const payload = {
+        title,
+        department,
+        location,
+        experience,
+        salary_range: salaryRange,
+        employment_type: employmentType,
+        linkedin_url: linkedinUrl,
+        about_role: aboutRole,
+        responsibilities,
+        qualifications,
+        qualification_bullets: bullets,
+        form_fields: formFields,
+      };
 
-      setTitle("");
-      setDepartment("");
-      setLocation("Chennai");
-      setExperience("2-4 Years");
-      setSalaryRange("20-24 LPA");
-      setLinkedinUrl("");
-      setAboutRole("");
-      setResponsibilities("");
-      setQualifications("");
-      setQualificationBullets("");
-      setFormFields(DEFAULT_FORM_FIELDS);
+      const res = editingJob
+        ? await fetch(`/api/jobs/${editingJob.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          })
+        : await fetch("/api/jobs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not save job");
+
+      resetForm();
       setShowCreate(false);
       await loadJobs();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create job");
+      setError(err instanceof Error ? err.message : "Could not save job");
     } finally {
       setCreating(false);
     }
@@ -197,7 +238,15 @@ export default function JobsPage() {
           </p>
         </div>
         <button
-          onClick={() => setShowCreate((v) => !v)}
+          onClick={() => {
+            if (showCreate) {
+              resetForm();
+              setShowCreate(false);
+            } else {
+              resetForm();
+              setShowCreate(true);
+            }
+          }}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#F27127] text-white text-sm font-medium hover:bg-[#e06019] transition cursor-pointer"
         >
           {showCreate ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
@@ -211,9 +260,13 @@ export default function JobsPage() {
           className="rounded-2xl border border-slate-200 bg-white p-6 space-y-6"
         >
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Create Job Posting</h2>
+            <h2 className="text-base font-semibold text-slate-900">
+              {editingJob ? `Edit Job Posting — ${editingJob.title}` : "Create Job Posting"}
+            </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              These fields populate the Pixel Studios branded application page automatically.
+              {editingJob
+                ? `Editing updates the page content only — your Apply Link (/apply/${editingJob.slug || editingJob.id}) stays unchanged.`
+                : "These fields populate the Pixel Studios branded application page automatically."}
             </p>
           </div>
 
@@ -466,10 +519,10 @@ export default function JobsPage() {
           <button
             type="submit"
             disabled={creating}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 disabled:opacity-50 transition cursor-pointer"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#F27127] text-white text-sm font-medium hover:bg-[#e06019] disabled:opacity-50 transition cursor-pointer"
           >
             {creating && <Loader2 className="w-4 h-4 animate-spin" />}
-            Create &amp; Generate Apply Link
+            {editingJob ? "Save Changes (Keep Same Link)" : "Create & Generate Apply Link"}
           </button>
         </form>
       )}
@@ -538,6 +591,14 @@ export default function JobsPage() {
                   >
                     {job.title}
                   </Link>
+                  {(job.counts?.new_count ?? 0) > 0 && (
+                    <span
+                      className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F27127] text-white shadow-xs"
+                      title="Newly applied since you last checked this role"
+                    >
+                      {job.counts.new_count} new
+                    </span>
+                  )}
                   <span
                     className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
                       job.status === "open"
@@ -570,6 +631,14 @@ export default function JobsPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => startEdit(job)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs font-medium text-neutral-700 hover:border-[#F27127] hover:text-[#F27127] transition cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  Edit
+                </button>
                 <a
                   href={`/apply/${job.slug || job.id}`}
                   target="_blank"

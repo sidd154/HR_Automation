@@ -41,6 +41,7 @@ function normalizeJob(job: Partial<Job> & Pick<Job, "id" | "title" | "descriptio
         : DEFAULT_FORM_FIELDS,
     linkedin_url: job.linkedin_url ?? null,
     status: job.status,
+    last_checked_at: job.last_checked_at ?? null,
     created_at: job.created_at,
     updated_at: job.updated_at,
   };

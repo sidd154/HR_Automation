@@ -8,7 +8,6 @@ import {
   LogOut,
   MessageSquare,
   Settings,
-  Users,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PixelLogo } from "@/components/PixelLogo";
@@ -17,7 +16,6 @@ import { cn } from "@/lib/utils";
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
   { href: "/dashboard/jobs", label: "Job Postings", icon: Briefcase },
-  { href: "/dashboard/candidates", label: "Candidates", icon: Users },
   { href: "/dashboard/chat", label: "HR AI Chatbot", icon: MessageSquare },
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
 ];

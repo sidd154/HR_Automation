@@ -30,6 +30,7 @@ export interface Job {
   form_fields: FormFieldConfig[];
   linkedin_url: string | null;
   status: JobStatus;
+  last_checked_at?: string | null;
   created_at: string;
   updated_at: string;
 }

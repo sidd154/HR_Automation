@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { FileText, CheckCircle2, XCircle, AlertTriangle, Trash2 } from "lucide-react";
-import type { Candidate } from "@/lib/types";
+import { FileText, CheckCircle2, XCircle, AlertTriangle, Trash2, Tag } from "lucide-react";
+import type { Candidate, CandidateHrTag } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { ResumeModal } from "./ResumeModal";
 
@@ -18,13 +18,14 @@ export function CandidateTable({
   const [selectedResume, setSelectedResume] = useState<Candidate | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  async function updateStatus(id: string, status: "shortlisted" | "not_selected") {
-    setBusyId(id);
+  async function toggleHrTag(candidate: Candidate, target: "selected" | "rejected") {
+    const nextTag: CandidateHrTag = candidate.hr_tag === target ? null : target;
+    setBusyId(candidate.id);
     try {
-      await fetch(`/api/candidates/${id}`, {
+      await fetch(`/api/candidates/${candidate.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ hr_tag: nextTag }),
       });
       onChanged?.();
     } finally {
@@ -45,41 +46,42 @@ export function CandidateTable({
 
   if (candidates.length === 0) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-        No candidates found yet. Upload resumes or share the LinkedIn apply link to get started.
+      <div className="rounded-xl border border-neutral-200 bg-white p-10 text-center text-sm text-neutral-500">
+        No candidates match this filter yet.
       </div>
     );
   }
 
   return (
     <>
-      <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
+      <div className="rounded-xl border border-neutral-200 bg-white overflow-x-auto">
         <table className="w-full text-sm text-left">
-          <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500">
+          <thead className="bg-neutral-50 border-b border-neutral-200 text-xs uppercase tracking-wider text-neutral-500">
             <tr>
               <th className="px-4 py-3">Candidate</th>
               {showJobColumn && <th className="px-4 py-3">Job</th>}
-              <th className="px-4 py-3">Decision &amp; Score</th>
+              <th className="px-4 py-3">AI Decision &amp; Score</th>
+              <th className="px-4 py-3">Manual HR Tag</th>
               <th className="px-4 py-3">Why (AI Analysis)</th>
               <th className="px-4 py-3">Added</th>
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-neutral-100">
             {candidates.map((c) => {
               const jobTitle = c.jobs?.title;
               return (
-                <tr key={c.id} className="hover:bg-slate-50/70 align-top">
-                  <td className="px-4 py-3.5 min-w-[180px]">
-                    <div className="font-semibold text-slate-900">{c.full_name}</div>
-                    {c.email && <div className="text-xs text-slate-500">{c.email}</div>}
-                    <div className="mt-1 inline-block text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                <tr key={c.id} className="hover:bg-neutral-50/70 align-top">
+                  <td className="px-4 py-3.5 min-w-[170px]">
+                    <div className="font-semibold text-[#111111]">{c.full_name}</div>
+                    {c.email && <div className="text-xs text-neutral-500">{c.email}</div>}
+                    <div className="mt-1 inline-block text-[11px] px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600">
                       {c.source === "apply_link" ? "Apply Link" : "PDF Upload"}
                     </div>
                   </td>
 
                   {showJobColumn && (
-                    <td className="px-4 py-3.5 text-slate-700 min-w-[150px]">
+                    <td className="px-4 py-3.5 text-neutral-700 min-w-[140px]">
                       {jobTitle || "—"}
                     </td>
                   )}
@@ -98,7 +100,7 @@ export function CandidateTable({
                       </span>
                     )}
                     {c.status === "pending" && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-neutral-100 text-neutral-700">
                         Pending
                       </span>
                     )}
@@ -108,13 +110,56 @@ export function CandidateTable({
                         Error
                       </span>
                     )}
-                    <div className="mt-1.5 text-xs font-medium text-slate-600">
+                    <div className="mt-1.5 text-xs font-medium text-neutral-600">
                       Score: {c.match_score ?? "—"}/100
                     </div>
                   </td>
 
+                  {/* Manual HR Tagging Column (keeps original AI decision intact) */}
+                  <td className="px-4 py-3.5 whitespace-nowrap">
+                    <div className="flex flex-col gap-1.5 items-start">
+                      <button
+                        type="button"
+                        disabled={busyId === c.id}
+                        onClick={() => void toggleHrTag(c, "selected")}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer disabled:opacity-40 ${
+                          c.hr_tag === "selected"
+                            ? "bg-emerald-600 border-emerald-600 text-white"
+                            : "bg-white border-neutral-300 text-neutral-600 hover:border-emerald-500 hover:text-emerald-700"
+                        }`}
+                        title={
+                          c.hr_tag === "selected"
+                            ? "Click to clear Selected tag"
+                            : "Tag candidate as Selected"
+                        }
+                      >
+                        <Tag className="w-3 h-3" />
+                        Selected
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={busyId === c.id}
+                        onClick={() => void toggleHrTag(c, "rejected")}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer disabled:opacity-40 ${
+                          c.hr_tag === "rejected"
+                            ? "bg-red-600 border-red-600 text-white"
+                            : "bg-white border-neutral-300 text-neutral-600 hover:border-red-500 hover:text-red-700"
+                        }`}
+                        title={
+                          c.hr_tag === "rejected"
+                            ? "Click to clear Rejected tag"
+                            : "Tag candidate as Rejected"
+                        }
+                      >
+                        <Tag className="w-3 h-3" />
+                        Rejected
+                      </button>
+                    </div>
+                  </td>
+
                   <td className="px-4 py-3.5 max-w-md">
-                    <p className="text-slate-700 leading-relaxed text-xs">
+                    <p className="text-neutral-700 leading-relaxed text-xs">
                       {c.reasoning || c.summary || "No analysis available."}
                     </p>
                     {Array.isArray(c.strengths) && c.strengths.length > 0 && (
@@ -143,7 +188,7 @@ export function CandidateTable({
                     )}
                   </td>
 
-                  <td className="px-4 py-3.5 text-xs text-slate-500 whitespace-nowrap">
+                  <td className="px-4 py-3.5 text-xs text-neutral-500 whitespace-nowrap">
                     {formatDate(c.created_at)}
                     {c.emailed_at && (
                       <div className="text-[11px] text-emerald-600 mt-1">Emailed</div>
@@ -154,35 +199,15 @@ export function CandidateTable({
                     <div className="inline-flex items-center gap-1.5">
                       <button
                         onClick={() => setSelectedResume(c)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-neutral-200 text-xs font-medium text-neutral-700 hover:bg-neutral-100 transition cursor-pointer"
                       >
                         <FileText className="w-3.5 h-3.5" />
                         Resume
                       </button>
-                      {c.status !== "shortlisted" && (
-                        <button
-                          disabled={busyId === c.id}
-                          onClick={() => void updateStatus(c.id, "shortlisted")}
-                          className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 transition cursor-pointer disabled:opacity-40"
-                          title="Mark Shortlisted"
-                        >
-                          <CheckCircle2 className="w-4 h-4" />
-                        </button>
-                      )}
-                      {c.status !== "not_selected" && (
-                        <button
-                          disabled={busyId === c.id}
-                          onClick={() => void updateStatus(c.id, "not_selected")}
-                          className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 transition cursor-pointer disabled:opacity-40"
-                          title="Mark Not Selected"
-                        >
-                          <XCircle className="w-4 h-4" />
-                        </button>
-                      )}
                       <button
                         disabled={busyId === c.id}
                         onClick={() => void deleteCandidate(c.id)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer disabled:opacity-40"
+                        className="p-1.5 rounded-lg text-neutral-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer disabled:opacity-40"
                         title="Delete candidate"
                       >
                         <Trash2 className="w-4 h-4" />

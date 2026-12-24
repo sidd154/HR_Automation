@@ -1,5 +1,6 @@
 export type JobStatus = "open" | "closed" | "archived";
 export type CandidateStatus = "pending" | "shortlisted" | "not_selected" | "error";
+export type CandidateHrTag = "selected" | "rejected" | null;
 export type CandidateSource = "apply_link" | "upload";
 export type FormFieldType = "text" | "email" | "tel" | "url" | "textarea" | "select";
 
@@ -49,6 +50,7 @@ export interface Candidate {
   resume_storage_path: string;
   resume_text: string;
   status: CandidateStatus;
+  hr_tag?: CandidateHrTag;
   match_score: number | null;
   summary: string | null;
   reasoning: string | null;
@@ -93,6 +95,7 @@ export interface ResumeAttachmentCard {
   full_name: string;
   job_title: string;
   status: CandidateStatus;
+  hr_tag?: CandidateHrTag;
   match_score: number | null;
   resume_filename: string;
   reasoning: string | null;

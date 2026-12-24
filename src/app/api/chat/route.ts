@@ -38,6 +38,7 @@ export async function POST(request: Request) {
     full_name: string;
     email: string | null;
     status: "pending" | "shortlisted" | "not_selected" | "error";
+    hr_tag?: "selected" | "rejected" | null;
     match_score: number | null;
     reasoning: string | null;
     strengths: string[];
@@ -76,7 +77,7 @@ export async function POST(request: Request) {
 
     let candidatesQuery = supabase
       .from("candidates")
-      .select("id, job_id, full_name, email, status, match_score, reasoning, strengths, gaps, resume_filename, resume_text, jobs!inner(title, status)")
+      .select("id, job_id, full_name, email, status, hr_tag, match_score, reasoning, strengths, gaps, resume_filename, resume_text, jobs!inner(title, status)")
       .neq("jobs.status", "archived")
       .order("match_score", { ascending: false, nullsFirst: false })
       .limit(60);
@@ -88,6 +89,7 @@ export async function POST(request: Request) {
       full_name: c.full_name,
       email: c.email,
       status: c.status,
+      hr_tag: c.hr_tag || null,
       match_score: c.match_score,
       reasoning: c.reasoning,
       strengths: Array.isArray(c.strengths) ? c.strengths : [],
@@ -124,7 +126,7 @@ export async function POST(request: Request) {
   contextLines.push("\n=== CANDIDATES ===");
   for (const c of list) {
     contextLines.push(
-      `ID: ${c.id} | Name: ${c.full_name} | Job: ${c.job_title} | Status: ${c.status} | Score: ${c.match_score ?? "N/A"}/100 | Email: ${c.email || "—"} | Reasoning: ${c.reasoning || "—"} | Strengths: ${c.strengths.join("; ")} | Gaps: ${c.gaps.join("; ")}`
+      `ID: ${c.id} | Name: ${c.full_name} | Job: ${c.job_title} | AI Decision: ${c.status} | HR Manual Tag: ${c.hr_tag || "none"} | Score: ${c.match_score ?? "N/A"}/100 | Email: ${c.email || "—"} | Reasoning: ${c.reasoning || "—"} | Strengths: ${c.strengths.join("; ")} | Gaps: ${c.gaps.join("; ")}`
     );
     if (matchedCandidates.some((m) => m.id === c.id) && c.resume_text) {
       contextLines.push(`  [Full Resume Excerpt for ${c.full_name}]: ${c.resume_text.slice(0, 3500)}`);
@@ -133,7 +135,8 @@ export async function POST(request: Request) {
 
   const systemPrompt = `You are the Pixel Studios HR Recruiting Assistant powered by DeepSeek.
 Answer strictly using the job postings and candidate screening data provided below.
-- When asked why a candidate was rejected or shortlisted, cite their exact score, strengths, gaps, and reasoning against the job description.
+- When asked why a candidate was rejected or shortlisted, cite their exact score, AI decision, HR manual tag (if set), strengths, gaps, and reasoning against the job description.
+- Clearly distinguish between the AI Decision (shortlisted/not_selected) and the HR Manual Tag (selected/rejected/none) whenever asked who HR tagged or selected/rejected.
 - When asked to compare candidates, produce a clear, structured comparison.
 - When asked to pull up a candidate's resume, confirm you've attached their interactive resume card below and give a brief snapshot of their profile.
 - Never invent candidate details that are not in the data. If no candidates are uploaded yet, tell the user clearly.

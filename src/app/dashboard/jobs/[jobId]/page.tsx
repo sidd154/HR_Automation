@@ -20,7 +20,13 @@ import { copyTextToClipboard } from "@/lib/utils";
 import { UploadDropzone } from "@/components/UploadDropzone";
 import { CandidateTable } from "@/components/CandidateTable";
 
-type DecisionFilter = "all" | "shortlisted" | "not_selected" | "pending";
+type DecisionFilter =
+  | "all"
+  | "shortlisted"
+  | "not_selected"
+  | "pending"
+  | "hr_selected"
+  | "hr_rejected";
 
 export default function JobDetailPage() {
   const { jobId } = useParams<{ jobId: string }>();
@@ -85,15 +91,19 @@ export default function JobDetailPage() {
   const pendingCount = candidates.filter(
     (c) => c.status === "pending" || c.status === "error"
   ).length;
+  const hrSelectedCount = candidates.filter((c) => c.hr_tag === "selected").length;
+  const hrRejectedCount = candidates.filter((c) => c.hr_tag === "rejected").length;
 
   const filteredCandidates = candidates.filter((c) => {
     if (filter === "shortlisted" && c.status !== "shortlisted") return false;
     if (filter === "not_selected" && c.status !== "not_selected") return false;
     if (filter === "pending" && c.status !== "pending" && c.status !== "error") return false;
+    if (filter === "hr_selected" && c.hr_tag !== "selected") return false;
+    if (filter === "hr_rejected" && c.hr_tag !== "rejected") return false;
 
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
-    return [c.full_name, c.email, c.reasoning, c.summary]
+    return [c.full_name, c.email, c.reasoning, c.summary, c.hr_tag]
       .filter(Boolean)
       .some((v) => String(v).toLowerCase().includes(q));
   });
@@ -300,12 +310,14 @@ export default function JobDetailPage() {
           />
         </div>
 
-        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 gap-0.5 text-xs font-medium">
+        <div className="inline-flex flex-wrap rounded-lg border border-neutral-200 bg-white p-1 gap-0.5 text-xs font-medium">
           {(
             [
               ["all", `All (${totalCount})`],
-              ["shortlisted", `Shortlisted (${shortlistedCount})`],
-              ["not_selected", `Not Selected (${notSelectedCount})`],
+              ["shortlisted", `AI Shortlisted (${shortlistedCount})`],
+              ["not_selected", `AI Not Selected (${notSelectedCount})`],
+              ["hr_selected", `HR Selected (${hrSelectedCount})`],
+              ["hr_rejected", `HR Rejected (${hrRejectedCount})`],
               ["pending", `Pending (${pendingCount})`],
             ] as const
           ).map(([key, label]) => (

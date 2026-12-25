@@ -77,7 +77,7 @@ export function UploadDropzone({
         <input
           ref={inputRef}
           type="file"
-          accept=".pdf,application/pdf"
+          accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           multiple
           className="hidden"
           onChange={(e) => void handleFiles(e.target.files)}
@@ -96,10 +96,10 @@ export function UploadDropzone({
           <div className="flex flex-col items-center gap-2">
             <UploadCloud className="w-8 h-8 text-slate-500" />
             <div className="text-sm font-medium text-slate-900">
-              Drop LinkedIn resume PDFs here, or click to browse
+              Drop resume files here (.pdf, .doc, .docx), or click to browse
             </div>
             <div className="text-xs text-slate-500">
-              Supports bulk PDF uploads · Evaluated automatically against this job description
+              Supports bulk PDF &amp; Word uploads · Evaluated automatically against this job description
             </div>
           </div>
         )}

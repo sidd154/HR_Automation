@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getSessionUser } from "@/lib/auth";
 import { isLocalMode } from "@/lib/mode";
 import { readLocalDb, readLocalResumeFile } from "@/lib/local-store";
+import { getResumeContentType } from "@/lib/resume-parser";
 import { isValidUuid } from "@/lib/utils";
 
 export async function GET(
@@ -22,7 +23,7 @@ export async function GET(
     const candidate = db.candidates.find((c) => c.id === id);
     if (!candidate) return NextResponse.json({ error: "Resume not found" }, { status: 404 });
     const fileBuffer = readLocalResumeFile(candidate.resume_storage_path);
-    if (!fileBuffer) return NextResponse.json({ error: "PDF missing from local storage" }, { status: 404 });
+    if (!fileBuffer) return NextResponse.json({ error: "Resume missing from local storage" }, { status: 404 });
 
     const disposition = download
       ? `attachment; filename="${candidate.resume_filename.replace(/"/g, "")}"`
@@ -31,7 +32,7 @@ export async function GET(
     return new NextResponse(new Uint8Array(fileBuffer), {
       status: 200,
       headers: {
-        "Content-Type": "application/pdf",
+        "Content-Type": getResumeContentType(candidate.resume_filename),
         "Content-Disposition": disposition,
         "Cache-Control": "private, max-age=60",
       },
@@ -49,7 +50,7 @@ export async function GET(
   const { data: blob, error: dlError } = await supabase.storage
     .from("resumes")
     .download(candidate.resume_storage_path);
-  if (dlError || !blob) return NextResponse.json({ error: "Could not load PDF from storage" }, { status: 500 });
+  if (dlError || !blob) return NextResponse.json({ error: "Could not load file from storage" }, { status: 500 });
 
   const disposition = download
     ? `attachment; filename="${candidate.resume_filename.replace(/"/g, "")}"`
@@ -58,7 +59,7 @@ export async function GET(
   return new NextResponse(await blob.arrayBuffer(), {
     status: 200,
     headers: {
-      "Content-Type": "application/pdf",
+      "Content-Type": getResumeContentType(candidate.resume_filename),
       "Content-Disposition": disposition,
       "Cache-Control": "private, max-age=60",
     },

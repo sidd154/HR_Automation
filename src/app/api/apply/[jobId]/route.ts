@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isLocalMode } from "@/lib/mode";
 import { newId, readLocalDb, saveLocalResumeFile, writeLocalDb } from "@/lib/local-store";
-import { extractTextFromPdf } from "@/lib/pdf";
+import { extractResumeText, getResumeFileKind } from "@/lib/resume-parser";
 import { analyzeResumeWithDeepSeek } from "@/lib/ollama";
 import { inferNameFromFilename, isValidUuid, sanitizeFilename } from "@/lib/utils";
 import type { Candidate } from "@/lib/types";
@@ -39,10 +39,8 @@ export async function POST(
     return NextResponse.json({ error: "Please upload your resume." }, { status: 400 });
   }
 
-  const lowerName = file.name.toLowerCase();
-  const isPdf = file.type === "application/pdf" || lowerName.endsWith(".pdf");
-  const isDoc = lowerName.endsWith(".doc") || lowerName.endsWith(".docx");
-  if (!isPdf && !isDoc) {
+  const kind = getResumeFileKind(file.name, file.type);
+  if (kind === "unknown") {
     return NextResponse.json(
       { error: "Allowed file types: .pdf, .doc, .docx" },
       { status: 400 }
@@ -55,12 +53,10 @@ export async function POST(
   const buffer = Buffer.from(await file.arrayBuffer());
 
   let resumeText = "";
-  if (isPdf) {
-    try {
-      resumeText = await extractTextFromPdf(buffer);
-    } catch {
-      resumeText = "";
-    }
+  try {
+    resumeText = await extractResumeText(buffer, file.name, file.type);
+  } catch {
+    resumeText = "";
   }
 
   // Enrich resume text passed to DeepSeek with cover letter & custom field answers

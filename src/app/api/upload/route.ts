@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getSessionUser } from "@/lib/auth";
 import { isLocalMode } from "@/lib/mode";
 import { newId, readLocalDb, saveLocalResumeFile, writeLocalDb } from "@/lib/local-store";
-import { extractTextFromPdf } from "@/lib/pdf";
+import { extractResumeText, getResumeContentType, getResumeFileKind } from "@/lib/resume-parser";
 import { analyzeResumeWithDeepSeek } from "@/lib/ollama";
 import { inferNameFromFilename, isValidUuid, sanitizeFilename } from "@/lib/utils";
 import type { Candidate } from "@/lib/types";
@@ -41,8 +41,8 @@ export async function POST(request: Request) {
     if (!job) return NextResponse.json({ error: "Job posting not found." }, { status: 404 });
 
     for (const file of files) {
-      if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
-        results.push({ filename: file.name, ok: false, error: "Not a PDF file." });
+      if (getResumeFileKind(file.name, file.type) === "unknown") {
+        results.push({ filename: file.name, ok: false, error: "Allowed types: .pdf, .doc, .docx" });
         continue;
       }
 
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
 
       let resumeText = "";
       try {
-        resumeText = await extractTextFromPdf(buffer);
+        resumeText = await extractResumeText(buffer, file.name, file.type);
       } catch {
         resumeText = "";
       }
@@ -125,8 +125,8 @@ export async function POST(request: Request) {
   if (jobError || !job) return NextResponse.json({ error: "Job posting not found." }, { status: 404 });
 
   for (const file of files) {
-    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
-      results.push({ filename: file.name, ok: false, error: "Not a PDF file." });
+    if (getResumeFileKind(file.name, file.type) === "unknown") {
+      results.push({ filename: file.name, ok: false, error: "Allowed types: .pdf, .doc, .docx" });
       continue;
     }
 
@@ -135,7 +135,10 @@ export async function POST(request: Request) {
 
     const { error: uploadError } = await supabase.storage
       .from("resumes")
-      .upload(storagePath, buffer, { contentType: "application/pdf", upsert: false });
+      .upload(storagePath, buffer, {
+        contentType: getResumeContentType(file.name),
+        upsert: false,
+      });
     if (uploadError) {
       results.push({ filename: file.name, ok: false, error: uploadError.message });
       continue;
@@ -143,7 +146,7 @@ export async function POST(request: Request) {
 
     let resumeText = "";
     try {
-      resumeText = await extractTextFromPdf(buffer);
+      resumeText = await extractResumeText(buffer, file.name, file.type);
     } catch {
       resumeText = "";
     }

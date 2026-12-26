@@ -37,6 +37,10 @@ export async function POST(request: Request) {
     job_id: string;
     full_name: string;
     email: string | null;
+    phone?: string | null;
+    linkedin_url?: string | null;
+    cover_letter?: string | null;
+    extra_fields?: Record<string, string>;
     status: "pending" | "shortlisted" | "not_selected" | "error";
     hr_tag?: "selected" | "rejected" | null;
     match_score: number | null;
@@ -77,7 +81,7 @@ export async function POST(request: Request) {
 
     let candidatesQuery = supabase
       .from("candidates")
-      .select("id, job_id, full_name, email, status, hr_tag, match_score, reasoning, strengths, gaps, resume_filename, resume_text, jobs!inner(title, status)")
+      .select("id, job_id, full_name, email, phone, linkedin_url, cover_letter, extra_fields, status, hr_tag, match_score, reasoning, strengths, gaps, resume_filename, resume_text, jobs!inner(title, status)")
       .neq("jobs.status", "archived")
       .order("match_score", { ascending: false, nullsFirst: false })
       .limit(60);
@@ -88,6 +92,10 @@ export async function POST(request: Request) {
       job_id: c.job_id,
       full_name: c.full_name,
       email: c.email,
+      phone: c.phone || null,
+      linkedin_url: c.linkedin_url || null,
+      cover_letter: c.cover_letter || null,
+      extra_fields: (c.extra_fields as Record<string, string>) || {},
       status: c.status,
       hr_tag: c.hr_tag || null,
       match_score: c.match_score,
@@ -125,8 +133,19 @@ export async function POST(request: Request) {
   }
   contextLines.push("\n=== CANDIDATES ===");
   for (const c of list) {
+    const extraPairs = Object.entries(c.extra_fields || {})
+      .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "")
+      .map(([k, v]) => `${k}: ${String(v).trim()}`);
+    const contactParts = [
+      `Email: ${c.email || "—"}`,
+      c.phone ? `Phone: ${c.phone}` : null,
+      c.linkedin_url ? `LinkedIn: ${c.linkedin_url}` : null,
+    ].filter(Boolean);
+    const appFieldsStr = extraPairs.length > 0 ? ` | Application Fields: ${extraPairs.join("; ")}` : "";
+    const coverStr = c.cover_letter?.trim() ? ` | Cover Letter: ${c.cover_letter.trim().slice(0, 600)}` : "";
+
     contextLines.push(
-      `ID: ${c.id} | Name: ${c.full_name} | Job: ${c.job_title} | AI Decision: ${c.status} | HR Manual Tag: ${c.hr_tag || "none"} | Score: ${c.match_score ?? "N/A"}/100 | Email: ${c.email || "—"} | Reasoning: ${c.reasoning || "—"} | Strengths: ${c.strengths.join("; ")} | Gaps: ${c.gaps.join("; ")}`
+      `ID: ${c.id} | Name: ${c.full_name} | Job: ${c.job_title} | AI Decision: ${c.status} | HR Manual Tag: ${c.hr_tag || "none"} | Score: ${c.match_score ?? "N/A"}/100 | ${contactParts.join(" | ")}${appFieldsStr}${coverStr} | Reasoning: ${c.reasoning || "—"} | Strengths: ${c.strengths.join("; ")} | Gaps: ${c.gaps.join("; ")}`
     );
     if (matchedCandidates.some((m) => m.id === c.id) && c.resume_text) {
       contextLines.push(`  [Full Resume Excerpt for ${c.full_name}]: ${c.resume_text.slice(0, 3500)}`);

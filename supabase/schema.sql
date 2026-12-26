@@ -42,6 +42,7 @@ create table if not exists public.candidates (
   resume_text text not null default '',
   status text not null default 'pending' check (status in ('pending', 'shortlisted', 'not_selected', 'error')),
   hr_tag text check (hr_tag in ('selected', 'rejected')),
+  hr_feedback text,
   match_score integer check (match_score >= 0 and match_score <= 100),
   summary text,
   reasoning text,

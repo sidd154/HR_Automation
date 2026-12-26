@@ -86,8 +86,15 @@ export function CandidateTable({
                       </div>
                       {c.email && <div className="text-xs text-neutral-500">{c.email}</div>}
                     </button>
-                    <div className="mt-1 inline-block text-[11px] px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600">
-                      {c.source === "apply_link" ? "Apply Link" : "PDF Upload"}
+                    <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                      <span className="inline-block text-[11px] px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600">
+                        {c.source === "apply_link" ? "Apply Link" : "PDF Upload"}
+                      </span>
+                      {c.hr_feedback?.trim() && (
+                        <span className="inline-block text-[11px] px-1.5 py-0.5 rounded bg-orange-50 text-[#c24f0c] border border-orange-200 font-medium">
+                          Feedback logged
+                        </span>
+                      )}
                     </div>
                   </td>
 
@@ -236,6 +243,7 @@ export function CandidateTable({
         <CandidateDetailModal
           candidate={selectedCandidate}
           onClose={() => setSelectedCandidate(null)}
+          onSaved={() => onChanged?.()}
           onViewResume={(cand) => {
             setSelectedCandidate(null);
             setSelectedResume(cand);

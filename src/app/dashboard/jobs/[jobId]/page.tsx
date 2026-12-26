@@ -14,6 +14,7 @@ import {
   Search,
   ChevronDown,
   ChevronUp,
+  Download,
 } from "lucide-react";
 import type { Candidate, Job } from "@/lib/types";
 import { copyTextToClipboard } from "@/lib/utils";
@@ -83,6 +84,88 @@ export default function JobDetailPage() {
     } finally {
       setSending(false);
     }
+  }
+
+  function exportCandidatesCsv() {
+    const rowsToExport = filteredCandidates;
+    if (rowsToExport.length === 0) return;
+
+    // Collect every unique custom application field key across the exported candidates
+    const extraKeySet = new Set<string>();
+    for (const c of rowsToExport) {
+      for (const k of Object.keys(c.extra_fields || {})) {
+        if (k.trim()) extraKeySet.add(k);
+      }
+    }
+    const extraKeys = Array.from(extraKeySet);
+
+    const csvEscape = (value: unknown) => {
+      const str = value === null || value === undefined ? "" : String(value);
+      return `"${str.replace(/"/g, '""')}"`;
+    };
+
+    const headers = [
+      "Full Name",
+      "Email",
+      "Phone",
+      "LinkedIn URL",
+      "Source",
+      "AI Decision",
+      "Match Score",
+      "HR Manual Tag",
+      "HR Feedback",
+      "AI Reasoning",
+      "Strengths",
+      "Gaps",
+      "Cover Letter",
+      ...extraKeys,
+      "Resume Filename",
+      "Applied At",
+      "Emailed At",
+    ];
+
+    const lines = [
+      headers.map(csvEscape).join(","),
+      ...rowsToExport.map((c) => {
+        const extraValues = extraKeys.map((k) => c.extra_fields?.[k] ?? "");
+        return [
+          c.full_name,
+          c.email ?? "",
+          c.phone ?? "",
+          c.linkedin_url ?? "",
+          c.source === "apply_link" ? "Apply Link" : "Upload",
+          c.status,
+          c.match_score ?? "",
+          c.hr_tag ?? "",
+          c.hr_feedback ?? "",
+          c.reasoning ?? c.summary ?? "",
+          Array.isArray(c.strengths) ? c.strengths.join("; ") : "",
+          Array.isArray(c.gaps) ? c.gaps.join("; ") : "",
+          c.cover_letter ?? "",
+          ...extraValues,
+          c.resume_filename,
+          c.created_at,
+          c.emailed_at ?? "",
+        ]
+          .map(csvEscape)
+          .join(",");
+      }),
+    ];
+
+    // Prepend UTF-8 BOM so Excel opens special characters cleanly
+    const blob = new Blob(["\uFEFF" + lines.join("\r\n")], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const slug = job?.slug || jobId;
+    const dateStr = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `${slug}-candidates-${dateStr}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   }
 
   const totalCount = candidates.length;
@@ -163,6 +246,16 @@ export default function JobDetailPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={filteredCandidates.length === 0}
+            onClick={exportCandidatesCsv}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-medium text-neutral-700 hover:border-[#F27127] hover:text-[#F27127] disabled:opacity-40 cursor-pointer transition"
+            title="Download filtered candidates as Excel-compatible CSV"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export CSV
+          </button>
           <button
             type="button"
             onClick={() => setShowUploadModal(true)}

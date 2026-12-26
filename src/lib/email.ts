@@ -56,6 +56,7 @@ export async function sendDailyHrReport(input: {
               </td>
               <td style="padding:10px 12px;border-bottom:1px solid #e5e7eb;vertical-align:top;font-size:13px;color:#374151;line-height:1.5;">
                 ${escapeHtml(c.reasoning || c.summary || "No notes provided.")}
+                ${c.hr_feedback?.trim() ? `<div style="margin-top:6px;padding:6px 8px;background:#fff7ed;border-left:3px solid #f27127;font-size:12px;color:#9a3412;"><strong>HR Feedback:</strong> ${escapeHtml(c.hr_feedback.trim())}</div>` : ""}
               </td>
             </tr>`
           )

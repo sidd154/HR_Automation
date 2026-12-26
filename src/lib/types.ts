@@ -51,6 +51,7 @@ export interface Candidate {
   resume_text: string;
   status: CandidateStatus;
   hr_tag?: CandidateHrTag;
+  hr_feedback?: string | null;
   match_score: number | null;
   summary: string | null;
   reasoning: string | null;
@@ -96,6 +97,7 @@ export interface ResumeAttachmentCard {
   job_title: string;
   status: CandidateStatus;
   hr_tag?: CandidateHrTag;
+  hr_feedback?: string | null;
   match_score: number | null;
   resume_filename: string;
   reasoning: string | null;

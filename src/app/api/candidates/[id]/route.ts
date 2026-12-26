@@ -9,6 +9,7 @@ import { isValidUuid } from "@/lib/utils";
 const PatchSchema = z.object({
   status: z.enum(["shortlisted", "not_selected", "pending"]).optional(),
   hr_tag: z.enum(["selected", "rejected"]).nullable().optional(),
+  hr_feedback: z.string().max(4000).nullable().optional(),
   reasoning: z.string().optional(),
 });
 

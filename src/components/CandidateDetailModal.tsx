@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   X,
   FileText,
@@ -10,6 +11,9 @@ import {
   Phone,
   Link as LinkIcon,
   Calendar,
+  Save,
+  Loader2,
+  MessageSquareText,
 } from "lucide-react";
 import type { Candidate } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
@@ -18,13 +22,37 @@ interface CandidateDetailModalProps {
   candidate: Candidate;
   onClose: () => void;
   onViewResume: (candidate: Candidate) => void;
+  onSaved?: () => void;
 }
 
 export function CandidateDetailModal({
   candidate,
   onClose,
   onViewResume,
+  onSaved,
 }: CandidateDetailModalProps) {
+  const [feedback, setFeedback] = useState(candidate.hr_feedback || "");
+  const [savingFeedback, setSavingFeedback] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  async function saveFeedback() {
+    setSavingFeedback(true);
+    setSavedNotice(false);
+    try {
+      const res = await fetch(`/api/candidates/${candidate.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hr_feedback: feedback.trim() || null }),
+      });
+      if (res.ok) {
+        setSavedNotice(true);
+        onSaved?.();
+        setTimeout(() => setSavedNotice(false), 2500);
+      }
+    } finally {
+      setSavingFeedback(false);
+    }
+  }
   const extraEntries = Object.entries(candidate.extra_fields || {}).filter(
     ([, val]) => val !== null && val !== undefined && String(val).trim() !== ""
   );
@@ -184,6 +212,48 @@ export function CandidateDetailModal({
                 </p>
               </div>
             )}
+          </section>
+
+          {/* HR Feedback (persisted in DB & used by AI Assistant + reports) */}
+          <section className="space-y-2.5 pt-4 border-t border-neutral-200">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#F27127] flex items-center gap-1.5">
+                <MessageSquareText className="w-3.5 h-3.5" />
+                HR Feedback
+              </h3>
+              <span className="text-[11px] text-neutral-500">
+                Saved in DB &amp; visible to the AI Assistant
+              </span>
+            </div>
+            <textarea
+              rows={3}
+              value={feedback}
+              onChange={(e) => setFeedback(e.target.value)}
+              placeholder="Add interview notes, strengths, concerns, or hiring decision feedback..."
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-[#111111] focus:outline-none focus:ring-2 focus:ring-[#F27127]/30 resize-y"
+            />
+            <div className="flex items-center justify-between gap-3">
+              {savedNotice ? (
+                <span className="text-xs font-medium text-emerald-700">
+                  Feedback saved.
+                </span>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                disabled={savingFeedback}
+                onClick={() => void saveFeedback()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#F27127] text-white text-xs font-medium hover:bg-[#e06019] disabled:opacity-50 transition cursor-pointer"
+              >
+                {savingFeedback ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Save className="w-3.5 h-3.5" />
+                )}
+                Save Feedback
+              </button>
+            </div>
           </section>
 
           {/* AI Analysis Section */}

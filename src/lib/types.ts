@@ -1,6 +1,6 @@
 export type JobStatus = "open" | "closed" | "archived";
 export type CandidateStatus = "pending" | "shortlisted" | "not_selected" | "error";
-export type CandidateHrTag = "selected" | "rejected" | null;
+export type CandidateHrTag = "selected" | "maybe" | "rejected" | null;
 export type CandidateSource = "apply_link" | "upload";
 export type FormFieldType = "text" | "email" | "tel" | "url" | "textarea" | "select";
 

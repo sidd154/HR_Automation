@@ -21,15 +21,9 @@ import { copyTextToClipboard } from "@/lib/utils";
 import { UploadDropzone } from "@/components/UploadDropzone";
 import { CandidateTable } from "@/components/CandidateTable";
 
-type DecisionFilter =
-  | "all"
-  | "shortlisted"
-  | "not_selected"
-  | "pending"
-  | "hr_selected"
-  | "hr_rejected"
-  | "not_viewed"
-  | "seen";
+type AiFilter = "all" | "shortlisted" | "not_selected" | "pending";
+type HrTagFilter = "all" | "selected" | "maybe" | "rejected" | "none";
+type ViewFilter = "all" | "not_viewed" | "seen";
 
 export default function JobDetailPage() {
   const { jobId } = useParams<{ jobId: string }>();
@@ -42,8 +36,22 @@ export default function JobDetailPage() {
 
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [showJd, setShowJd] = useState(false);
-  const [filter, setFilter] = useState<DecisionFilter>("all");
+
+  // Combinable multi-filters (use 2 or more at once!)
+  const [aiFilter, setAiFilter] = useState<AiFilter>("all");
+  const [hrFilter, setHrFilter] = useState<HrTagFilter>("all");
+  const [viewFilter, setViewFilter] = useState<ViewFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
+
+  const hasActiveFilters =
+    aiFilter !== "all" || hrFilter !== "all" || viewFilter !== "all" || searchQuery.trim() !== "";
+
+  function clearFilters() {
+    setAiFilter("all");
+    setHrFilter("all");
+    setViewFilter("all");
+    setSearchQuery("");
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -88,11 +96,42 @@ export default function JobDetailPage() {
     }
   }
 
+  const totalCount = candidates.length;
+  const shortlistedCount = candidates.filter((c) => c.status === "shortlisted").length;
+  const notSelectedCount = candidates.filter((c) => c.status === "not_selected").length;
+  const pendingCount = candidates.filter(
+    (c) => c.status === "pending" || c.status === "error"
+  ).length;
+  const hrSelectedCount = candidates.filter((c) => c.hr_tag === "selected").length;
+  const hrMaybeCount = candidates.filter((c) => c.hr_tag === "maybe").length;
+  const hrRejectedCount = candidates.filter((c) => c.hr_tag === "rejected").length;
+  const notViewedCount = candidates.filter((c) => !c.resume_viewed_at).length;
+  const seenCount = candidates.filter((c) => Boolean(c.resume_viewed_at)).length;
+
+  const filteredCandidates = candidates.filter((c) => {
+    if (aiFilter === "shortlisted" && c.status !== "shortlisted") return false;
+    if (aiFilter === "not_selected" && c.status !== "not_selected") return false;
+    if (aiFilter === "pending" && c.status !== "pending" && c.status !== "error") return false;
+
+    if (hrFilter === "selected" && c.hr_tag !== "selected") return false;
+    if (hrFilter === "maybe" && c.hr_tag !== "maybe") return false;
+    if (hrFilter === "rejected" && c.hr_tag !== "rejected") return false;
+    if (hrFilter === "none" && Boolean(c.hr_tag)) return false;
+
+    if (viewFilter === "not_viewed" && Boolean(c.resume_viewed_at)) return false;
+    if (viewFilter === "seen" && !c.resume_viewed_at) return false;
+
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return [c.full_name, c.email, c.reasoning, c.summary, c.hr_tag, c.hr_feedback]
+      .filter(Boolean)
+      .some((v) => String(v).toLowerCase().includes(q));
+  });
+
   function exportCandidatesCsv() {
     const rowsToExport = filteredCandidates;
     if (rowsToExport.length === 0) return;
 
-    // Collect every unique custom application field key across the exported candidates
     const extraKeySet = new Set<string>();
     for (const c of rowsToExport) {
       for (const k of Object.keys(c.extra_fields || {})) {
@@ -116,6 +155,7 @@ export default function JobDetailPage() {
       "Match Score",
       "HR Manual Tag",
       "HR Feedback",
+      "Viewed Status",
       "AI Reasoning",
       "Strengths",
       "Gaps",
@@ -138,8 +178,9 @@ export default function JobDetailPage() {
           c.source === "apply_link" ? "Apply Link" : "Upload",
           c.status,
           c.match_score ?? "",
-          c.hr_tag ?? "",
+          c.hr_tag === "maybe" ? "50-50" : c.hr_tag ?? "",
           c.hr_feedback ?? "",
+          c.resume_viewed_at ? "Seen" : "New - Resume Not Viewed",
           c.reasoning ?? c.summary ?? "",
           Array.isArray(c.strengths) ? c.strengths.join("; ") : "",
           Array.isArray(c.gaps) ? c.gaps.join("; ") : "",
@@ -154,7 +195,6 @@ export default function JobDetailPage() {
       }),
     ];
 
-    // Prepend UTF-8 BOM so Excel opens special characters cleanly
     const blob = new Blob(["\uFEFF" + lines.join("\r\n")], {
       type: "text/csv;charset=utf-8;",
     });
@@ -170,70 +210,50 @@ export default function JobDetailPage() {
     URL.revokeObjectURL(url);
   }
 
-  const totalCount = candidates.length;
-  const shortlistedCount = candidates.filter((c) => c.status === "shortlisted").length;
-  const notSelectedCount = candidates.filter((c) => c.status === "not_selected").length;
-  const pendingCount = candidates.filter(
-    (c) => c.status === "pending" || c.status === "error"
-  ).length;
-  const hrSelectedCount = candidates.filter((c) => c.hr_tag === "selected").length;
-  const hrRejectedCount = candidates.filter((c) => c.hr_tag === "rejected").length;
-  const notViewedCount = candidates.filter((c) => !c.resume_viewed_at).length;
-  const seenCount = candidates.filter((c) => Boolean(c.resume_viewed_at)).length;
-
-  const filteredCandidates = candidates.filter((c) => {
-    if (filter === "shortlisted" && c.status !== "shortlisted") return false;
-    if (filter === "not_selected" && c.status !== "not_selected") return false;
-    if (filter === "pending" && c.status !== "pending" && c.status !== "error") return false;
-    if (filter === "hr_selected" && c.hr_tag !== "selected") return false;
-    if (filter === "hr_rejected" && c.hr_tag !== "rejected") return false;
-    if (filter === "not_viewed" && Boolean(c.resume_viewed_at)) return false;
-    if (filter === "seen" && !c.resume_viewed_at) return false;
-
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return true;
-    return [c.full_name, c.email, c.reasoning, c.summary, c.hr_tag]
-      .filter(Boolean)
-      .some((v) => String(v).toLowerCase().includes(q));
-  });
-
   if (loading && !job) {
-    return <div className="p-8 text-sm text-slate-500">Loading job details...</div>;
+    return <div className="p-8 text-sm text-neutral-500">Loading job details...</div>;
   }
 
   if (!job) {
     return (
       <div className="space-y-3">
-        <Link href="/dashboard/jobs" className="text-sm text-slate-600 hover:underline">
+        <Link href="/dashboard/jobs" className="text-sm text-neutral-600 hover:underline">
           ← Back to Job Postings
         </Link>
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-sm text-slate-600">
+        <div className="rounded-xl border border-neutral-200 bg-white p-8 text-sm text-neutral-600">
           Job posting not found.
         </div>
       </div>
     );
   }
 
+  const chipClass = (active: boolean, activeStyle = "bg-[#F27127] text-white border-[#F27127]") =>
+    `px-2.5 py-1 rounded-full text-xs font-medium border transition cursor-pointer ${
+      active
+        ? activeStyle
+        : "bg-white border-neutral-200 text-neutral-600 hover:border-[#F27127] hover:text-[#F27127]"
+    }`;
+
   return (
     <div className="space-y-5">
-      {/* Header row with compact action buttons including Upload Resumes */}
+      {/* Header row */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <Link
             href="/dashboard/jobs"
-            className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-900 mb-2"
+            className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-[#111111] mb-2"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             All Job Postings
           </Link>
           <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-bold text-slate-900">{job.title}</h1>
+            <h1 className="text-2xl font-bold text-[#111111]">{job.title}</h1>
             <span
               className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
                 job.status === "open"
                   ? "bg-emerald-100 text-emerald-800"
                   : job.status === "closed"
-                  ? "bg-slate-200 text-slate-700"
+                  ? "bg-neutral-200 text-neutral-700"
                   : "bg-amber-100 text-amber-800"
               }`}
             >
@@ -244,7 +264,7 @@ export default function JobDetailPage() {
                 : "Archived"}
             </span>
           </div>
-          <div className="text-xs text-slate-500 mt-1">
+          <div className="text-xs text-neutral-500 mt-1">
             {[job.location, job.experience, job.salary_range, job.employment_type]
               .filter(Boolean)
               .join(" · ")}
@@ -273,7 +293,7 @@ export default function JobDetailPage() {
           <button
             type="button"
             onClick={copyLink}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-medium text-neutral-700 hover:bg-neutral-50 cursor-pointer"
           >
             {copied ? (
               <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -299,23 +319,23 @@ export default function JobDetailPage() {
       </div>
 
       {notice && (
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-700">
+        <div className="rounded-xl border border-neutral-200 bg-white px-4 py-2.5 text-sm text-neutral-700">
           {notice}
         </div>
       )}
 
-      {/* Top Candidate Analysis Summary Counts (clickable filters!) */}
+      {/* Top clickable KPI cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <button
           type="button"
-          onClick={() => setFilter("all")}
+          onClick={clearFilters}
           className={`text-left rounded-xl border p-4 transition cursor-pointer ${
-            filter === "all"
+            !hasActiveFilters
               ? "border-[#111111] bg-[#111111] text-white"
               : "border-neutral-200 bg-white hover:border-[#F27127]"
           }`}
         >
-          <div className={`text-xs font-medium ${filter === "all" ? "text-slate-300" : "text-slate-500"}`}>
+          <div className={`text-xs font-medium ${!hasActiveFilters ? "text-neutral-300" : "text-neutral-500"}`}>
             Total Applicants
           </div>
           <div className="mt-1 text-2xl font-bold">{totalCount}</div>
@@ -323,62 +343,62 @@ export default function JobDetailPage() {
 
         <button
           type="button"
-          onClick={() => setFilter("shortlisted")}
+          onClick={() => setAiFilter((v) => (v === "shortlisted" ? "all" : "shortlisted"))}
           className={`text-left rounded-xl border p-4 transition cursor-pointer ${
-            filter === "shortlisted"
+            aiFilter === "shortlisted"
               ? "border-emerald-600 bg-emerald-600 text-white"
               : "border-emerald-200 bg-emerald-50/70 hover:border-emerald-300"
           }`}
         >
-          <div className={`text-xs font-medium ${filter === "shortlisted" ? "text-emerald-100" : "text-emerald-700"}`}>
-            Shortlisted
+          <div className={`text-xs font-medium ${aiFilter === "shortlisted" ? "text-emerald-100" : "text-emerald-700"}`}>
+            AI Shortlisted
           </div>
-          <div className={`mt-1 text-2xl font-bold ${filter === "shortlisted" ? "text-white" : "text-emerald-800"}`}>
+          <div className={`mt-1 text-2xl font-bold ${aiFilter === "shortlisted" ? "text-white" : "text-emerald-800"}`}>
             {shortlistedCount}
           </div>
         </button>
 
         <button
           type="button"
-          onClick={() => setFilter("not_selected")}
+          onClick={() => setAiFilter((v) => (v === "not_selected" ? "all" : "not_selected"))}
           className={`text-left rounded-xl border p-4 transition cursor-pointer ${
-            filter === "not_selected"
+            aiFilter === "not_selected"
               ? "border-red-600 bg-red-600 text-white"
               : "border-red-200 bg-red-50/70 hover:border-red-300"
           }`}
         >
-          <div className={`text-xs font-medium ${filter === "not_selected" ? "text-red-100" : "text-red-700"}`}>
-            Not Selected
+          <div className={`text-xs font-medium ${aiFilter === "not_selected" ? "text-red-100" : "text-red-700"}`}>
+            AI Not Selected
           </div>
-          <div className={`mt-1 text-2xl font-bold ${filter === "not_selected" ? "text-white" : "text-red-800"}`}>
+          <div className={`mt-1 text-2xl font-bold ${aiFilter === "not_selected" ? "text-white" : "text-red-800"}`}>
             {notSelectedCount}
           </div>
         </button>
 
         <button
           type="button"
-          onClick={() => setFilter("pending")}
+          onClick={() => setViewFilter((v) => (v === "not_viewed" ? "all" : "not_viewed"))}
           className={`text-left rounded-xl border p-4 transition cursor-pointer ${
-            filter === "pending"
+            viewFilter === "not_viewed"
               ? "border-[#F27127] bg-[#F27127] text-white"
-              : "border-neutral-200 bg-white hover:border-[#F27127]"
+              : "border-orange-200 bg-orange-50/60 hover:border-[#F27127]"
           }`}
         >
-          <div className={`text-xs font-medium ${filter === "pending" ? "text-amber-100" : "text-slate-500"}`}>
-            Pending / Error
+          <div className={`text-xs font-medium ${viewFilter === "not_viewed" ? "text-orange-100" : "text-[#c24f0c]"}`}>
+            Not Viewed Yet
           </div>
-          <div className={`mt-1 text-2xl font-bold ${filter === "pending" ? "text-white" : "text-slate-800"}`}>
-            {pendingCount}
+          <div className={`mt-1 text-2xl font-bold ${viewFilter === "not_viewed" ? "text-white" : "text-[#c24f0c]"}`}>
+            {notViewedCount}
           </div>
         </button>
       </div>
 
-      {/* Collapsible Job Description (keeps focus on candidate analysis) */}
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      {/* Collapsible Job Description */}
+      <div className="rounded-xl border border-neutral-200 bg-white overflow-hidden">
         <button
           type="button"
           onClick={() => setShowJd((v) => !v)}
-          className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+          className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-semibold text-neutral-700 hover:bg-neutral-50 transition cursor-pointer"
         >
           <span>Job Description (criteria used for AI analysis)</span>
           {showJd ? (
@@ -388,63 +408,110 @@ export default function JobDetailPage() {
           )}
         </button>
         {showJd && (
-          <div className="px-4 pb-4 pt-1 border-t border-slate-100">
-            <p className="text-xs text-slate-600 whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto">
+          <div className="px-4 pb-4 pt-1 border-t border-neutral-100">
+            <p className="text-xs text-neutral-600 whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto">
               {job.description}
             </p>
           </div>
         )}
       </div>
 
-      {/* Candidate Analysis Filter & Search Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <div className="relative flex-1 min-w-[220px] max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search candidates by name, email, or reason..."
-            className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/20"
-          />
+      {/* Combinable Multi-Filter Toolbar */}
+      <div className="rounded-xl border border-neutral-200 bg-white p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-[220px] max-w-md">
+            <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search name, email, feedback, or reason..."
+              className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-neutral-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#F27127]/30"
+            />
+          </div>
+
+          <div className="flex items-center gap-3 text-xs text-neutral-600">
+            <span>
+              Showing <strong className="text-[#111111]">{filteredCandidates.length}</strong> of {totalCount}
+            </span>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="font-semibold text-[#F27127] hover:underline cursor-pointer"
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="inline-flex flex-wrap rounded-lg border border-neutral-200 bg-white p-1 gap-0.5 text-xs font-medium">
-          {(
-            [
-              ["all", `All (${totalCount})`],
-              ["shortlisted", `AI Shortlisted (${shortlistedCount})`],
-              ["not_selected", `AI Not Selected (${notSelectedCount})`],
-              ["hr_selected", `HR Selected (${hrSelectedCount})`],
-              ["hr_rejected", `HR Rejected (${hrRejectedCount})`],
-              ["not_viewed", `Not Viewed (${notViewedCount})`],
-              ["seen", `Seen (${seenCount})`],
-              ["pending", `Pending (${pendingCount})`],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setFilter(key)}
-              className={`px-3 py-1.5 rounded-md transition cursor-pointer ${
-                filter === key
-                  ? "bg-[#F27127] text-white"
-                  : "text-neutral-600 hover:bg-orange-50 hover:text-[#F27127]"
-              }`}
-            >
-              {label}
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5 pt-1 border-t border-neutral-100">
+          {/* AI Decision filter group */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-neutral-400 mr-1">
+              AI:
+            </span>
+            <button type="button" onClick={() => setAiFilter("all")} className={chipClass(aiFilter === "all", "bg-[#111111] text-white border-[#111111]")}>
+              All
             </button>
-          ))}
+            <button type="button" onClick={() => setAiFilter(aiFilter === "shortlisted" ? "all" : "shortlisted")} className={chipClass(aiFilter === "shortlisted", "bg-emerald-600 text-white border-emerald-600")}>
+              Shortlisted ({shortlistedCount})
+            </button>
+            <button type="button" onClick={() => setAiFilter(aiFilter === "not_selected" ? "all" : "not_selected")} className={chipClass(aiFilter === "not_selected", "bg-red-600 text-white border-red-600")}>
+              Not Selected ({notSelectedCount})
+            </button>
+            {pendingCount > 0 && (
+              <button type="button" onClick={() => setAiFilter(aiFilter === "pending" ? "all" : "pending")} className={chipClass(aiFilter === "pending")}>
+                Pending ({pendingCount})
+              </button>
+            )}
+          </div>
+
+          {/* HR Manual Tag filter group */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-neutral-400 mr-1">
+              HR Tag:
+            </span>
+            <button type="button" onClick={() => setHrFilter("all")} className={chipClass(hrFilter === "all", "bg-[#111111] text-white border-[#111111]")}>
+              All
+            </button>
+            <button type="button" onClick={() => setHrFilter(hrFilter === "selected" ? "all" : "selected")} className={chipClass(hrFilter === "selected", "bg-emerald-600 text-white border-emerald-600")}>
+              Selected ({hrSelectedCount})
+            </button>
+            <button type="button" onClick={() => setHrFilter(hrFilter === "maybe" ? "all" : "maybe")} className={chipClass(hrFilter === "maybe", "bg-amber-500 text-white border-amber-500")}>
+              50-50 ({hrMaybeCount})
+            </button>
+            <button type="button" onClick={() => setHrFilter(hrFilter === "rejected" ? "all" : "rejected")} className={chipClass(hrFilter === "rejected", "bg-red-600 text-white border-red-600")}>
+              Rejected ({hrRejectedCount})
+            </button>
+          </div>
+
+          {/* Resume Viewed filter group */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-neutral-400 mr-1">
+              Resume:
+            </span>
+            <button type="button" onClick={() => setViewFilter("all")} className={chipClass(viewFilter === "all", "bg-[#111111] text-white border-[#111111]")}>
+              All
+            </button>
+            <button type="button" onClick={() => setViewFilter(viewFilter === "not_viewed" ? "all" : "not_viewed")} className={chipClass(viewFilter === "not_viewed")}>
+              Not Viewed ({notViewedCount})
+            </button>
+            <button type="button" onClick={() => setViewFilter(viewFilter === "seen" ? "all" : "seen")} className={chipClass(viewFilter === "seen", "bg-[#111111] text-white border-[#111111]")}>
+              Seen ({seenCount})
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Main Candidate Analysis Table */}
       <CandidateTable candidates={filteredCandidates} onChanged={() => void load()} />
 
-      {/* Bulk Upload Modal (opened from compact header button) */}
+      {/* Bulk Upload Modal */}
       {showUploadModal && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setShowUploadModal(false)}
         >
           <div
@@ -453,17 +520,17 @@ export default function JobDetailPage() {
           >
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-base font-semibold text-slate-900">
+                <h2 className="text-base font-semibold text-[#111111]">
                   Bulk Upload Resumes
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Optional backup for LinkedIn Easy Apply PDFs — AI analysis evaluates each upload automatically.
+                <p className="text-xs text-neutral-500">
+                  Optional backup for LinkedIn Easy Apply files — AI analysis evaluates each upload automatically.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowUploadModal(false)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                className="p-1.5 rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-[#111111] cursor-pointer"
                 aria-label="Close upload modal"
               >
                 <X className="w-5 h-5" />

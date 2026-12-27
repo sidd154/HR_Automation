@@ -3,11 +3,17 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionUser } from "@/lib/auth";
 import { isLocalMode } from "@/lib/mode";
-import { readLocalDb } from "@/lib/local-store";
+import { readLocalDb, writeLocalDb } from "@/lib/local-store";
 import { ollamaChat, type OllamaMessage } from "@/lib/ollama";
-import type { ResumeAttachmentCard } from "@/lib/types";
+import type { CandidateHrTag, ResumeAttachmentCard } from "@/lib/types";
 
 export const maxDuration = 60;
+
+const ActionItemSchema = z.object({
+  candidate_id: z.string().min(1),
+  hr_tag: z.enum(["selected", "maybe", "rejected"]).nullable().optional(),
+  hr_feedback: z.string().max(4000).nullable().optional(),
+});
 
 const ChatSchema = z.object({
   messages: z
@@ -42,7 +48,7 @@ export async function POST(request: Request) {
     cover_letter?: string | null;
     extra_fields?: Record<string, string>;
     status: "pending" | "shortlisted" | "not_selected" | "error";
-    hr_tag?: "selected" | "rejected" | null;
+    hr_tag?: CandidateHrTag;
     hr_feedback?: string | null;
     match_score: number | null;
     reasoning: string | null;
@@ -159,7 +165,11 @@ export async function POST(request: Request) {
   const systemPrompt = `You are the Pixel Studios HR Recruiting Assistant powered by DeepSeek.
 Answer strictly using the job postings and candidate screening data provided below.
 - When asked why a candidate was rejected or shortlisted, cite their exact score, AI decision, HR manual tag (if set), strengths, gaps, and reasoning against the job description.
-- Clearly distinguish between the AI Decision (shortlisted/not_selected) and the HR Manual Tag (selected/rejected/none) whenever asked who HR tagged or selected/rejected.
+- Clearly distinguish between the AI Decision (shortlisted/not_selected) and the HR Manual Tag (selected / maybe (50-50) / rejected / none) whenever asked who HR tagged or selected/rejected.
+- You also have WRITE ACCESS to update a candidate's HR Manual Tag or HR Feedback when the user explicitly asks you to do so (e.g., "tag Priya as 50-50", "mark Rahul selected", "reject Karthik", "add feedback for Shravan: good SQL skills").
+  When applying one or more updates, confirm what you updated in plain text AND append a single line at the very end of your reply:
+  ACTIONS_JSON: [{"candidate_id":"<id>","hr_tag":"selected|maybe|rejected|null","hr_feedback":"<feedback text>"}]
+  (Omit any property you are not changing. Do NOT mention ACTIONS_JSON in prose.)
 - When asked to compare candidates, produce a clear, structured comparison.
 - When asked to pull up a candidate's resume, confirm you've attached their interactive resume card below and give a brief snapshot of their profile.
 - Never invent candidate details that are not in the data. If no candidates are uploaded yet, tell the user clearly.
@@ -180,6 +190,81 @@ ${contextLines.join("\n")}`;
     const { content, model } = await ollamaChat(llmMessages, { temperature: 0.2 });
     let replyText = content;
     const idSet = new Set<string>();
+    const appliedActions: Array<{ candidate_name: string; summary: string }> = [];
+
+    const actionsMatch = replyText.match(/\n?ACTIONS_JSON:\s*(\[[\s\S]*?\])\s*$/i);
+    if (actionsMatch) {
+      replyText = replyText.replace(actionsMatch[0], "").trim();
+      try {
+        const rawActions = JSON.parse(actionsMatch[1]);
+        const validActions = z.array(ActionItemSchema).safeParse(rawActions);
+        if (validActions.success) {
+          const now = new Date().toISOString();
+          if (isLocalMode()) {
+            const db = readLocalDb();
+            for (const act of validActions.data) {
+              const idx = db.candidates.findIndex((c) => c.id === act.candidate_id);
+              if (idx === -1) continue;
+              const existing = db.candidates[idx];
+              const patch: Record<string, unknown> = {};
+              const parts: string[] = [];
+              if (act.hr_tag !== undefined) {
+                patch.hr_tag = act.hr_tag;
+                parts.push(`Tag → ${act.hr_tag === "maybe" ? "50-50" : act.hr_tag ?? "cleared"}`);
+              }
+              if (act.hr_feedback !== undefined) {
+                patch.hr_feedback = act.hr_feedback?.trim() || null;
+                parts.push("Feedback saved");
+              }
+              if (parts.length > 0) {
+                if (!existing.resume_viewed_at && (patch.hr_tag || patch.hr_feedback)) {
+                  patch.resume_viewed_at = now;
+                }
+                db.candidates[idx] = { ...existing, ...patch };
+                appliedActions.push({
+                  candidate_name: existing.full_name,
+                  summary: parts.join(" · "),
+                });
+              }
+            }
+            if (appliedActions.length > 0) writeLocalDb(db);
+          } else {
+            const supabase = await createClient();
+            for (const act of validActions.data) {
+              const target = list.find((c) => c.id === act.candidate_id);
+              if (!target) continue;
+              const patch: Record<string, unknown> = {};
+              const parts: string[] = [];
+              if (act.hr_tag !== undefined) {
+                patch.hr_tag = act.hr_tag;
+                parts.push(`Tag → ${act.hr_tag === "maybe" ? "50-50" : act.hr_tag ?? "cleared"}`);
+              }
+              if (act.hr_feedback !== undefined) {
+                patch.hr_feedback = act.hr_feedback?.trim() || null;
+                parts.push("Feedback saved");
+              }
+              if (parts.length > 0) {
+                if (patch.hr_tag || patch.hr_feedback) {
+                  patch.resume_viewed_at = now;
+                }
+                const { error: upErr } = await supabase
+                  .from("candidates")
+                  .update(patch)
+                  .eq("id", act.candidate_id);
+                if (!upErr) {
+                  appliedActions.push({
+                    candidate_name: target.full_name,
+                    summary: parts.join(" · "),
+                  });
+                }
+              }
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed action JSON
+      }
+    }
 
     const markerMatch = replyText.match(/\n?RESUME_IDS:\s*([^\n]+)$/i);
     if (markerMatch) {
@@ -208,7 +293,12 @@ ${contextLines.join("\n")}`;
         gaps: c.gaps,
       }));
 
-    return NextResponse.json({ reply: replyText, model, resumes });
+    return NextResponse.json({
+      reply: replyText,
+      model,
+      resumes,
+      actions_applied: appliedActions,
+    });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to reach Ollama DeepSeek API." },

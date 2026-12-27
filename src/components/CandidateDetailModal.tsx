@@ -90,10 +90,17 @@ export function CandidateDetailModal({
                   className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                     candidate.hr_tag === "selected"
                       ? "bg-emerald-600 text-white"
+                      : candidate.hr_tag === "maybe"
+                      ? "bg-amber-500 text-white"
                       : "bg-red-600 text-white"
                   }`}
                 >
-                  HR {candidate.hr_tag === "selected" ? "Selected" : "Rejected"}
+                  HR{" "}
+                  {candidate.hr_tag === "selected"
+                    ? "Selected"
+                    : candidate.hr_tag === "maybe"
+                    ? "50-50"
+                    : "Rejected"}
                 </span>
               )}
             </div>

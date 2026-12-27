@@ -5,10 +5,16 @@ import { Send, Loader2, FileText, Download, Sparkles, User, Bot, Trash2 } from "
 import type { Job, ResumeAttachmentCard } from "@/lib/types";
 import { ResumeModal } from "./ResumeModal";
 
+interface AppliedAction {
+  candidate_name: string;
+  summary: string;
+}
+
 interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   resumes?: ResumeAttachmentCard[];
+  actions_applied?: AppliedAction[];
 }
 
 const STORAGE_KEY = "pixel_studios_hr_chat_history_v1";
@@ -261,6 +267,7 @@ export function ChatWidget({ jobs }: { jobs: Job[] }) {
           role: "assistant",
           content: data.reply,
           resumes: data.resumes || [],
+          actions_applied: data.actions_applied || [],
         },
       ]);
     } catch (err) {
@@ -331,6 +338,19 @@ export function ChatWidget({ jobs }: { jobs: Job[] }) {
                     msg.content
                   )}
                 </div>
+
+                {msg.actions_applied && msg.actions_applied.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {msg.actions_applied.map((act, aIdx) => (
+                      <span
+                        key={aIdx}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-orange-50 text-[#c24f0c] border border-orange-200"
+                      >
+                        ✓ Updated {act.candidate_name}: {act.summary}
+                      </span>
+                    ))}
+                  </div>
+                )}
 
                 {msg.resumes && msg.resumes.length > 0 && (
                   <div className="grid gap-2.5 w-full">

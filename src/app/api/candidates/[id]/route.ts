@@ -8,7 +8,7 @@ import { isValidUuid } from "@/lib/utils";
 
 const PatchSchema = z.object({
   status: z.enum(["shortlisted", "not_selected", "pending"]).optional(),
-  hr_tag: z.enum(["selected", "rejected"]).nullable().optional(),
+  hr_tag: z.enum(["selected", "maybe", "rejected"]).nullable().optional(),
   hr_feedback: z.string().max(4000).nullable().optional(),
   reasoning: z.string().optional(),
 });
@@ -56,19 +56,44 @@ export async function PATCH(
   const parsed = PatchSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Invalid update payload" }, { status: 400 });
 
+  const hasHrUpdate =
+    (parsed.data.hr_tag !== undefined && parsed.data.hr_tag !== null) ||
+    (parsed.data.hr_feedback !== undefined &&
+      parsed.data.hr_feedback !== null &&
+      parsed.data.hr_feedback.trim() !== "");
+
   if (isLocalMode()) {
     const db = readLocalDb();
     const idx = db.candidates.findIndex((c) => c.id === id);
     if (idx === -1) return NextResponse.json({ error: "Candidate not found" }, { status: 404 });
-    db.candidates[idx] = { ...db.candidates[idx], ...parsed.data };
+    const existing = db.candidates[idx];
+    db.candidates[idx] = {
+      ...existing,
+      ...parsed.data,
+      // Adding an HR tag or logging feedback automatically marks the candidate as seen
+      ...(hasHrUpdate && !existing.resume_viewed_at
+        ? { resume_viewed_at: new Date().toISOString() }
+        : {}),
+    };
     writeLocalDb(db);
     return NextResponse.json({ candidate: db.candidates[idx] });
   }
 
   const supabase = await createClient();
+  const updatePayload: Record<string, unknown> = { ...parsed.data };
+  if (hasHrUpdate) {
+    const { data: current } = await supabase
+      .from("candidates")
+      .select("resume_viewed_at")
+      .eq("id", id)
+      .single();
+    if (current && !current.resume_viewed_at) {
+      updatePayload.resume_viewed_at = new Date().toISOString();
+    }
+  }
   const { data, error } = await supabase
     .from("candidates")
-    .update(parsed.data)
+    .update(updatePayload)
     .eq("id", id)
     .select("*")
     .single();

@@ -20,7 +20,7 @@ export function CandidateTable({
   const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  async function toggleHrTag(candidate: Candidate, target: "selected" | "rejected") {
+  async function toggleHrTag(candidate: Candidate, target: "selected" | "maybe" | "rejected") {
     const nextTag: CandidateHrTag = candidate.hr_tag === target ? null : target;
     setBusyId(candidate.id);
     try {
@@ -90,11 +90,6 @@ export function CandidateTable({
                       <span className="inline-block text-[11px] px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600">
                         {c.source === "apply_link" ? "Apply Link" : "PDF Upload"}
                       </span>
-                      {c.hr_feedback?.trim() && (
-                        <span className="inline-block text-[11px] px-1.5 py-0.5 rounded bg-orange-50 text-[#c24f0c] border border-orange-200 font-medium">
-                          Feedback logged
-                        </span>
-                      )}
                       {c.resume_viewed_at ? (
                         <span className="inline-block text-[11px] px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 border border-neutral-200 font-medium">
                           Seen
@@ -105,6 +100,12 @@ export function CandidateTable({
                         </span>
                       )}
                     </div>
+                    {c.hr_feedback?.trim() && (
+                      <div className="mt-2 rounded-md border-l-2 border-[#F27127] bg-orange-50/70 px-2 py-1 text-[11px] text-neutral-700 leading-snug max-w-[230px]">
+                        <span className="font-semibold text-[#c24f0c]">Feedback: </span>
+                        {c.hr_feedback.trim()}
+                      </div>
+                    )}
                   </td>
 
                   {showJobColumn && (
@@ -162,6 +163,25 @@ export function CandidateTable({
                       >
                         <Tag className="w-3 h-3" />
                         Selected
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={busyId === c.id}
+                        onClick={() => void toggleHrTag(c, "maybe")}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer disabled:opacity-40 ${
+                          c.hr_tag === "maybe"
+                            ? "bg-amber-500 border-amber-500 text-white"
+                            : "bg-white border-neutral-300 text-neutral-600 hover:border-amber-500 hover:text-amber-700"
+                        }`}
+                        title={
+                          c.hr_tag === "maybe"
+                            ? "Click to clear 50-50 tag"
+                            : "Tag candidate as 50-50"
+                        }
+                      >
+                        <Tag className="w-3 h-3" />
+                        50-50
                       </button>
 
                       <button

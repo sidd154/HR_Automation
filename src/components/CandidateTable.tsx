@@ -95,6 +95,15 @@ export function CandidateTable({
                           Feedback logged
                         </span>
                       )}
+                      {c.resume_viewed_at ? (
+                        <span className="inline-block text-[11px] px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 border border-neutral-200 font-medium">
+                          Seen
+                        </span>
+                      ) : (
+                        <span className="inline-block text-[11px] px-1.5 py-0.5 rounded bg-[#F27127] text-white font-semibold">
+                          New — Resume Not Viewed
+                        </span>
+                      )}
                     </div>
                   </td>
 
@@ -256,7 +265,10 @@ export function CandidateTable({
           candidateId={selectedResume.id}
           candidateName={selectedResume.full_name}
           filename={selectedResume.resume_filename}
-          onClose={() => setSelectedResume(null)}
+          onClose={() => {
+            setSelectedResume(null);
+            onChanged?.();
+          }}
         />
       )}
     </>

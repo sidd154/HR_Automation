@@ -27,7 +27,9 @@ type DecisionFilter =
   | "not_selected"
   | "pending"
   | "hr_selected"
-  | "hr_rejected";
+  | "hr_rejected"
+  | "not_viewed"
+  | "seen";
 
 export default function JobDetailPage() {
   const { jobId } = useParams<{ jobId: string }>();
@@ -176,6 +178,8 @@ export default function JobDetailPage() {
   ).length;
   const hrSelectedCount = candidates.filter((c) => c.hr_tag === "selected").length;
   const hrRejectedCount = candidates.filter((c) => c.hr_tag === "rejected").length;
+  const notViewedCount = candidates.filter((c) => !c.resume_viewed_at).length;
+  const seenCount = candidates.filter((c) => Boolean(c.resume_viewed_at)).length;
 
   const filteredCandidates = candidates.filter((c) => {
     if (filter === "shortlisted" && c.status !== "shortlisted") return false;
@@ -183,6 +187,8 @@ export default function JobDetailPage() {
     if (filter === "pending" && c.status !== "pending" && c.status !== "error") return false;
     if (filter === "hr_selected" && c.hr_tag !== "selected") return false;
     if (filter === "hr_rejected" && c.hr_tag !== "rejected") return false;
+    if (filter === "not_viewed" && Boolean(c.resume_viewed_at)) return false;
+    if (filter === "seen" && !c.resume_viewed_at) return false;
 
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
@@ -411,6 +417,8 @@ export default function JobDetailPage() {
               ["not_selected", `AI Not Selected (${notSelectedCount})`],
               ["hr_selected", `HR Selected (${hrSelectedCount})`],
               ["hr_rejected", `HR Rejected (${hrRejectedCount})`],
+              ["not_viewed", `Not Viewed (${notViewedCount})`],
+              ["seen", `Seen (${seenCount})`],
               ["pending", `Pending (${pendingCount})`],
             ] as const
           ).map(([key, label]) => (

@@ -50,6 +50,7 @@ create table if not exists public.candidates (
   gaps jsonb not null default '[]'::jsonb,
   model_used text,
   emailed_at timestamptz,
+  resume_viewed_at timestamptz,
   created_at timestamptz not null default now()
 );
 

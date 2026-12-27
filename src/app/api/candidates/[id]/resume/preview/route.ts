@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionUser } from "@/lib/auth";
 import { isLocalMode } from "@/lib/mode";
-import { readLocalDb, readLocalResumeFile } from "@/lib/local-store";
+import { readLocalDb, readLocalResumeFile, writeLocalDb } from "@/lib/local-store";
 import {
   extractDocxPreviewHtml,
   extractResumeText,
@@ -37,16 +37,21 @@ export async function GET(
 
   if (isLocalMode()) {
     const db = readLocalDb();
-    const candidate = db.candidates.find((c) => c.id === id);
-    if (!candidate) return NextResponse.json({ error: "Resume not found" }, { status: 404 });
+    const idx = db.candidates.findIndex((c) => c.id === id);
+    if (idx === -1) return NextResponse.json({ error: "Resume not found" }, { status: 404 });
+    const candidate = db.candidates[idx];
     filename = candidate.resume_filename;
     storedText = candidate.resume_text || "";
     fileBuffer = readLocalResumeFile(candidate.resume_storage_path);
+    if (fileBuffer && !candidate.resume_viewed_at) {
+      db.candidates[idx] = { ...candidate, resume_viewed_at: new Date().toISOString() };
+      writeLocalDb(db);
+    }
   } else {
     const supabase = await createClient();
     const { data: candidate, error } = await supabase
       .from("candidates")
-      .select("resume_filename, resume_storage_path, resume_text")
+      .select("resume_filename, resume_storage_path, resume_text, resume_viewed_at")
       .eq("id", id)
       .single();
     if (error || !candidate) return NextResponse.json({ error: "Resume not found" }, { status: 404 });
@@ -55,7 +60,15 @@ export async function GET(
     const { data: blob } = await supabase.storage
       .from("resumes")
       .download(candidate.resume_storage_path);
-    if (blob) fileBuffer = Buffer.from(await blob.arrayBuffer());
+    if (blob) {
+      fileBuffer = Buffer.from(await blob.arrayBuffer());
+      if (!candidate.resume_viewed_at) {
+        await supabase
+          .from("candidates")
+          .update({ resume_viewed_at: new Date().toISOString() })
+          .eq("id", id);
+      }
+    }
   }
 
   if (!fileBuffer) {

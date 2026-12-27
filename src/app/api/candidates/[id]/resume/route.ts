@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionUser } from "@/lib/auth";
 import { isLocalMode } from "@/lib/mode";
-import { readLocalDb, readLocalResumeFile } from "@/lib/local-store";
+import { readLocalDb, readLocalResumeFile, writeLocalDb } from "@/lib/local-store";
 import { getResumeContentType } from "@/lib/resume-parser";
 import { isValidUuid } from "@/lib/utils";
 
@@ -20,10 +20,16 @@ export async function GET(
 
   if (isLocalMode()) {
     const db = readLocalDb();
-    const candidate = db.candidates.find((c) => c.id === id);
-    if (!candidate) return NextResponse.json({ error: "Resume not found" }, { status: 404 });
+    const idx = db.candidates.findIndex((c) => c.id === id);
+    if (idx === -1) return NextResponse.json({ error: "Resume not found" }, { status: 404 });
+    const candidate = db.candidates[idx];
     const fileBuffer = readLocalResumeFile(candidate.resume_storage_path);
     if (!fileBuffer) return NextResponse.json({ error: "Resume missing from local storage" }, { status: 404 });
+
+    if (!download && !candidate.resume_viewed_at) {
+      db.candidates[idx] = { ...candidate, resume_viewed_at: new Date().toISOString() };
+      writeLocalDb(db);
+    }
 
     const disposition = download
       ? `attachment; filename="${candidate.resume_filename.replace(/"/g, "")}"`
@@ -42,10 +48,17 @@ export async function GET(
   const supabase = await createClient();
   const { data: candidate, error } = await supabase
     .from("candidates")
-    .select("resume_filename, resume_storage_path")
+    .select("resume_filename, resume_storage_path, resume_viewed_at")
     .eq("id", id)
     .single();
   if (error || !candidate) return NextResponse.json({ error: "Resume not found" }, { status: 404 });
+
+  if (!download && !candidate.resume_viewed_at) {
+    await supabase
+      .from("candidates")
+      .update({ resume_viewed_at: new Date().toISOString() })
+      .eq("id", id);
+  }
 
   const { data: blob, error: dlError } = await supabase.storage
     .from("resumes")

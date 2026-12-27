@@ -59,6 +59,7 @@ export interface Candidate {
   gaps: string[];
   model_used: string | null;
   emailed_at: string | null;
+  resume_viewed_at?: string | null;
   created_at: string;
   jobs?: {
     id: string;

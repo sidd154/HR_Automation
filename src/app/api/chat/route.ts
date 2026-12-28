@@ -3,9 +3,9 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionUser } from "@/lib/auth";
 import { isLocalMode } from "@/lib/mode";
-import { readLocalDb, writeLocalDb } from "@/lib/local-store";
+import { newId, readLocalChats, readLocalDb, writeLocalChats, writeLocalDb } from "@/lib/local-store";
 import { ollamaChat, type OllamaMessage } from "@/lib/ollama";
-import type { CandidateHrTag, ResumeAttachmentCard } from "@/lib/types";
+import type { CandidateHrTag, ChatMessageItem, ResumeAttachmentCard } from "@/lib/types";
 
 export const maxDuration = 60;
 
@@ -25,6 +25,7 @@ const ChatSchema = z.object({
     )
     .min(1),
   job_id: z.string().optional().nullable(),
+  thread_id: z.string().optional().nullable(),
 });
 
 export async function POST(request: Request) {
@@ -293,11 +294,95 @@ ${contextLines.join("\n")}`;
         gaps: c.gaps,
       }));
 
+    const nowIso = new Date().toISOString();
+    const userMsgItem: ChatMessageItem = {
+      role: "user",
+      content: lastUserMessage,
+      created_at: nowIso,
+    };
+    const assistantMsgItem: ChatMessageItem = {
+      role: "assistant",
+      content: replyText,
+      resumes,
+      actions_applied: appliedActions,
+      created_at: nowIso,
+    };
+
+    const autoTitle =
+      lastUserMessage.trim().replace(/\s+/g, " ").slice(0, 48) || "HR Chat";
+    let savedThreadId = parsed.data.thread_id || null;
+    let savedThreadTitle = autoTitle;
+
+    try {
+      if (isLocalMode()) {
+        const threads = readLocalChats();
+        const existingIdx = savedThreadId
+          ? threads.findIndex((t) => t.id === savedThreadId)
+          : -1;
+        if (existingIdx !== -1) {
+          threads[existingIdx].messages.push(userMsgItem, assistantMsgItem);
+          threads[existingIdx].updated_at = nowIso;
+          savedThreadTitle = threads[existingIdx].title;
+        } else {
+          savedThreadId = newId();
+          threads.unshift({
+            id: savedThreadId,
+            title: autoTitle,
+            job_id: parsed.data.job_id || null,
+            messages: [userMsgItem, assistantMsgItem],
+            created_at: nowIso,
+            updated_at: nowIso,
+          });
+        }
+        writeLocalChats(threads);
+      } else {
+        const supabase = await createClient();
+        if (savedThreadId) {
+          const { data: existing } = await supabase
+            .from("chat_threads")
+            .select("id, title, messages")
+            .eq("id", savedThreadId)
+            .single();
+          if (existing) {
+            const prevMsgs = Array.isArray(existing.messages) ? existing.messages : [];
+            const nextMsgs = [...prevMsgs, userMsgItem, assistantMsgItem].slice(-100);
+            await supabase
+              .from("chat_threads")
+              .update({ messages: nextMsgs, updated_at: nowIso })
+              .eq("id", savedThreadId);
+            savedThreadTitle = existing.title;
+          } else {
+            savedThreadId = null;
+          }
+        }
+        if (!savedThreadId) {
+          const { data: created } = await supabase
+            .from("chat_threads")
+            .insert({
+              title: autoTitle,
+              job_id: parsed.data.job_id || null,
+              messages: [userMsgItem, assistantMsgItem],
+              updated_at: nowIso,
+            })
+            .select("id, title")
+            .single();
+          if (created) {
+            savedThreadId = created.id;
+            savedThreadTitle = created.title;
+          }
+        }
+      }
+    } catch {
+      // Non-fatal: still return the AI reply even if thread persistence fails
+    }
+
     return NextResponse.json({
       reply: replyText,
       model,
       resumes,
       actions_applied: appliedActions,
+      thread_id: savedThreadId,
+      thread_title: savedThreadTitle,
     });
   } catch (err) {
     return NextResponse.json(

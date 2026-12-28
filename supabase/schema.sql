@@ -100,6 +100,26 @@ create policy "Authenticated HR full access to settings"
   using (true)
   with check (true);
 
+-- 4b. Saved HR AI chat history threads
+create table if not exists public.chat_threads (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  job_id uuid references public.jobs(id) on delete set null,
+  messages jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists chat_threads_updated_at_idx on public.chat_threads(updated_at desc);
+alter table public.chat_threads enable row level security;
+
+drop policy if exists "Authenticated HR full access to chat_threads" on public.chat_threads;
+create policy "Authenticated HR full access to chat_threads"
+  on public.chat_threads for all
+  to authenticated
+  using (true)
+  with check (true);
+
 -- Public users may read OPEN job metadata via the /apply/[jobId] page
 drop policy if exists "Public can view open jobs" on public.jobs;
 create policy "Public can view open jobs"

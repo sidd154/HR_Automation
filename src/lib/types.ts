@@ -105,3 +105,25 @@ export interface ResumeAttachmentCard {
   strengths: string[];
   gaps: string[];
 }
+
+export interface AppliedChatAction {
+  candidate_name: string;
+  summary: string;
+}
+
+export interface ChatMessageItem {
+  role: "user" | "assistant";
+  content: string;
+  resumes?: ResumeAttachmentCard[];
+  actions_applied?: AppliedChatAction[];
+  created_at?: string;
+}
+
+export interface ChatThread {
+  id: string;
+  title: string;
+  job_id: string | null;
+  messages: ChatMessageItem[];
+  created_at: string;
+  updated_at: string;
+}

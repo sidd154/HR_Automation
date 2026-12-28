@@ -1,13 +1,16 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import type { AppSettings, Candidate, Job } from "./types";
+import type { AppSettings, Candidate, ChatThread, Job } from "./types";
 import { DEFAULT_FORM_FIELDS } from "./form-defaults";
 import { slugifyJobTitle } from "./utils";
 
 const DATA_DIR = path.join(process.cwd(), ".local-data");
 const DB_FILE = path.join(DATA_DIR, "db.json");
+const CHATS_FILE = path.join(DATA_DIR, "chats.json");
 const RESUMES_DIR = path.join(DATA_DIR, "resumes");
+const MAX_CHAT_THREADS = 100;
+const MAX_MESSAGES_PER_THREAD = 100;
 
 interface LocalDatabase {
   jobs: Job[];
@@ -147,4 +150,30 @@ export function readLocalResumeFile(storagePath: string): Buffer | null {
 export function deleteLocalResumeFile(storagePath: string) {
   const fullPath = path.join(RESUMES_DIR, storagePath);
   if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+}
+
+export function readLocalChats(): ChatThread[] {
+  ensureDirs();
+  if (!fs.existsSync(CHATS_FILE)) {
+    return [];
+  }
+  try {
+    const raw = fs.readFileSync(CHATS_FILE, "utf8");
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ChatThread[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeLocalChats(threads: ChatThread[]) {
+  ensureDirs();
+  const capped = [...threads]
+    .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
+    .slice(0, MAX_CHAT_THREADS)
+    .map((t) => ({
+      ...t,
+      messages: (t.messages || []).slice(-MAX_MESSAGES_PER_THREAD),
+    }));
+  fs.writeFileSync(CHATS_FILE, JSON.stringify(capped, null, 2), "utf8");
 }

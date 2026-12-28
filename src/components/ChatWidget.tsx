@@ -12,6 +12,7 @@ import {
   Trash2,
   Plus,
   MessageSquare,
+  Search,
 } from "lucide-react";
 import type { ChatMessageItem, Job, ResumeAttachmentCard } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
@@ -188,6 +189,7 @@ function FormattedMessage({ content }: { content: string }) {
 
 export function ChatWidget({ jobs }: { jobs: Job[] }) {
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
+  const [threadSearch, setThreadSearch] = useState("");
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessageItem[]>([DEFAULT_MESSAGE]);
   const [input, setInput] = useState("");
@@ -297,12 +299,18 @@ export function ChatWidget({ jobs }: { jobs: Job[] }) {
     }
   }
 
+  const filteredThreads = threadSearch.trim()
+    ? threads.filter((t) =>
+        t.title.toLowerCase().includes(threadSearch.trim().toLowerCase())
+      )
+    : threads;
+
   return (
     <>
       <div className="flex h-[calc(100vh-11rem)] rounded-2xl border border-neutral-200 bg-white overflow-hidden">
         {/* Left saved chat history sidebar */}
         <aside className="hidden md:flex w-64 shrink-0 flex-col border-r border-neutral-200 bg-neutral-50/70">
-          <div className="p-3 border-b border-neutral-200">
+          <div className="p-3 border-b border-neutral-200 space-y-2">
             <button
               type="button"
               onClick={startNewChat}
@@ -311,15 +319,27 @@ export function ChatWidget({ jobs }: { jobs: Job[] }) {
               <Plus className="w-4 h-4" />
               New Chat
             </button>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={threadSearch}
+                onChange={(e) => setThreadSearch(e.target.value)}
+                placeholder="Search chats..."
+                className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-neutral-200 bg-white text-xs text-neutral-800 focus:outline-none focus:ring-2 focus:ring-[#F27127]/30"
+              />
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto p-2 space-y-1">
-            {threads.length === 0 ? (
+            {filteredThreads.length === 0 ? (
               <div className="px-3 py-6 text-center text-xs text-neutral-400">
-                Past chats will appear here automatically.
+                {threads.length === 0
+                  ? "Past chats will appear here automatically."
+                  : "No matching chats."}
               </div>
             ) : (
-              threads.map((thread) => {
+              filteredThreads.map((thread) => {
                 const active = thread.id === activeThreadId;
                 return (
                   <div

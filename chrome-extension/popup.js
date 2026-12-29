@@ -193,108 +193,138 @@ async function runSync(retryOnly = false) {
   const dedupeProfiles = new Set(job.dedupe?.linkedin_urls || []);
   let synced = 0;
   let skipped = 0;
+  let stopped = false;
+  let pageNum = 1;
+  const maxPages = 10;
   const nextFailed = [];
 
-  let queue = [];
-  if (retryOnly) {
-    queue = [...failedQueue];
-  } else {
-    const listRes = await sendToTab(activeTab.id, { type: "LIST_APPLICANTS" });
-    if (listRes.blocked) {
-      setStatus(listRes.blocked, "error");
-      $("syncBtn").disabled = false;
+  async function processSingleApplicant(item, isFirstUpload) {
+    const extracted = await sendToTab(activeTab.id, {
+      type: "EXTRACT_APPLICANT",
+      index: item.index,
+      name: item.name,
+      subtitle: item.subtitle,
+      location: item.location,
+    });
+
+    if (extracted.blocked) {
+      setStatus(extracted.blocked, "error");
+      logLine(`STOPPED: ${extracted.blocked}`);
+      stopped = true;
       return;
     }
-    for (const a of listRes.applicants || []) {
-      const norm = normalizeProfileUrl(a.linkedinUrl);
-      if (norm && dedupeProfiles.has(norm)) {
-        skipped += 1;
-        logLine(`SKIP (already synced): ${a.name}`);
-      } else {
-        queue.push(a);
-      }
+    if (!extracted.ok) {
+      throw new Error(extracted.error || "Extraction failed");
+    }
+
+    const d = extracted.detail;
+    const fd = new FormData();
+    fd.append("job_id", job.id);
+    if (linkUrl && isFirstUpload) fd.append("link_linkedin_url", linkUrl);
+    fd.append("full_name", d.full_name || "");
+    fd.append("email", d.email || "");
+    fd.append("phone", d.phone || "");
+    fd.append("linkedin_url", d.linkedin_url || item.linkedinUrl || "");
+    fd.append("extra_fields", JSON.stringify(d.extra_fields || {}));
+
+    if (extracted.resume?.base64) {
+      const blob = base64ToBlob(extracted.resume.base64, extracted.resume.contentType);
+      fd.append("resume", blob, d.resume_filename || "resume.pdf");
+    }
+
+    const apiRes = await fetch(`${cfg.serverUrl}/api/sync/applicant`, {
+      method: "POST",
+      headers: { "x-sync-key": cfg.syncKey },
+      body: fd,
+    });
+    const apiData = await apiRes.json();
+    if (!apiRes.ok) throw new Error(apiData.error || "Upload failed");
+
+    if (apiData.skipped) {
+      skipped += 1;
+      logLine(`SKIP (duplicate): ${d.full_name}`);
+    } else {
+      synced += 1;
+      if (d.linkedin_url) dedupeProfiles.add(normalizeProfileUrl(d.linkedin_url));
+      const scoreStr = typeof apiData.match_score === "number" ? `${apiData.match_score}/100` : "pending";
+      const fileNote = extracted.resume?.base64 ? "" : " [no resume]";
+      logLine(`OK: ${apiData.full_name} → ${apiData.status} (${scoreStr})${fileNote}`);
     }
   }
 
-  queue = queue.slice(0, BATCH_LIMIT);
-  const total = queue.length;
-  if (total === 0) {
-    $("progressFill").style.width = "100%";
-    $("progressText").textContent = `Done · 0 new · ${skipped} already synced`;
-    setStatus("Everyone on this page is already synced!", "ok");
-    $("syncBtn").disabled = false;
-    return;
-  }
-
-  for (let i = 0; i < total; i++) {
-    const item = queue[i];
-    $("progressText").textContent = `Syncing ${i + 1}/${total}: ${item.name || "Applicant"}...`;
-    $("progressFill").style.width = `${Math.round(((i + 1) / total) * 100)}%`;
-
-    try {
-      const extracted = await sendToTab(activeTab.id, {
-        type: "EXTRACT_APPLICANT",
-        index: item.index,
-        name: item.name,
-        subtitle: item.subtitle,
-        location: item.location,
-      });
-
-      if (extracted.blocked) {
-        setStatus(extracted.blocked, "error");
-        logLine(`STOPPED: ${extracted.blocked}`);
+  if (retryOnly) {
+    const queue = [...failedQueue];
+    for (let i = 0; i < queue.length; i++) {
+      const item = queue[i];
+      $("progressText").textContent = `Retrying ${i + 1}/${queue.length}: ${item.name || "Applicant"}...`;
+      $("progressFill").style.width = `${Math.round(((i + 1) / queue.length) * 100)}%`;
+      try {
+        await processSingleApplicant(item, false);
+      } catch (err) {
+        nextFailed.push(item);
+        logLine(`FAIL: ${item.name || "Applicant"} — ${err.message}`);
+      }
+      if (stopped) break;
+      if (i < queue.length - 1) await humanDelay();
+    }
+  } else {
+    // Auto-paginate through LinkedIn applicant pages until BATCH_LIMIT new synced or no Next Page
+    while (!stopped && synced < BATCH_LIMIT && pageNum <= maxPages) {
+      const listRes = await sendToTab(activeTab.id, { type: "LIST_APPLICANTS" });
+      if (listRes.blocked) {
+        setStatus(listRes.blocked, "error");
+        logLine(`STOPPED: ${listRes.blocked}`);
+        stopped = true;
         break;
       }
-      if (!extracted.ok) {
-        throw new Error(extracted.error || "Extraction failed");
+
+      const pageQueue = [];
+      for (const a of listRes.applicants || []) {
+        const norm = normalizeProfileUrl(a.linkedinUrl);
+        if (norm && dedupeProfiles.has(norm)) {
+          skipped += 1;
+          logLine(`SKIP (already synced): ${a.name}`);
+        } else {
+          pageQueue.push(a);
+        }
       }
 
-      const d = extracted.detail;
-      const fd = new FormData();
-      fd.append("job_id", job.id);
-      if (linkUrl && i === 0) fd.append("link_linkedin_url", linkUrl);
-      fd.append("full_name", d.full_name || "");
-      fd.append("email", d.email || "");
-      fd.append("phone", d.phone || "");
-      fd.append("linkedin_url", d.linkedin_url || item.linkedinUrl || "");
-      fd.append("extra_fields", JSON.stringify(d.extra_fields || {}));
-
-      if (extracted.resume?.base64) {
-        const blob = base64ToBlob(extracted.resume.base64, extracted.resume.contentType);
-        fd.append("resume", blob, d.resume_filename || "resume.pdf");
-      }
-
-      const apiRes = await fetch(`${cfg.serverUrl}/api/sync/applicant`, {
-        method: "POST",
-        headers: { "x-sync-key": cfg.syncKey },
-        body: fd,
-      });
-      const apiData = await apiRes.json();
-      if (!apiRes.ok) throw new Error(apiData.error || "Upload failed");
-
-      if (apiData.skipped) {
-        skipped += 1;
-        logLine(`SKIP (duplicate): ${d.full_name}`);
+      if (pageQueue.length > 0) {
+        for (let i = 0; i < pageQueue.length && synced < BATCH_LIMIT; i++) {
+          const item = pageQueue[i];
+          $("progressText").textContent = `Page ${pageNum} · ${synced}/${BATCH_LIMIT} synced · ${item.name || "Applicant"}...`;
+          $("progressFill").style.width = `${Math.min(100, Math.round(((synced + 1) / BATCH_LIMIT) * 100))}%`;
+          try {
+            await processSingleApplicant(item, synced === 0);
+          } catch (err) {
+            nextFailed.push(item);
+            logLine(`FAIL: ${item.name || "Applicant"} — ${err.message}`);
+          }
+          if (stopped) break;
+          if (i < pageQueue.length - 1 && synced < BATCH_LIMIT) await humanDelay();
+        }
       } else {
-        synced += 1;
-        const scoreStr = typeof apiData.match_score === "number" ? `${apiData.match_score}/100` : "pending";
-        logLine(`OK: ${apiData.full_name} → ${apiData.status} (${scoreStr})`);
+        logLine(`Page ${pageNum}: all applicants already synced.`);
       }
-    } catch (err) {
-      nextFailed.push(item);
-      logLine(`FAIL: ${item.name || "Applicant"} — ${err.message}`);
-    }
 
-    if (i < total - 1) {
+      if (stopped || synced >= BATCH_LIMIT || !listRes.hasNextPage) break;
+
+      logLine(`Moving to page ${pageNum + 1}...`);
+      const nextRes = await sendToTab(activeTab.id, { type: "NEXT_PAGE" });
+      if (!nextRes?.ok) break;
+      pageNum += 1;
       await humanDelay();
     }
   }
 
   failedQueue = nextFailed;
+  $("progressFill").style.width = "100%";
   $("progressText").textContent = `Done · Synced ${synced} · Skipped ${skipped} · Failed ${failedQueue.length}`;
   setStatus(
-    `Finished! Synced ${synced} new, skipped ${skipped} duplicates, ${failedQueue.length} failed.`,
-    failedQueue.length === 0 ? "ok" : "error"
+    stopped
+      ? `Paused. Synced ${synced}, skipped ${skipped}, failed ${failedQueue.length}.`
+      : `Finished! Synced ${synced} new, skipped ${skipped} duplicates, ${failedQueue.length} failed.`,
+    failedQueue.length === 0 && !stopped ? "ok" : "error"
   );
 
   $("retryBtn").classList.toggle("hidden", failedQueue.length === 0);

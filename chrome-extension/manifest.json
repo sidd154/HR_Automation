@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Pixel Studios HR — LinkedIn Resume Sync",
+  "version": "1.0.0",
+  "description": "1-click sync of new LinkedIn Easy Apply applicants and resumes directly to Pixel Studios HR.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": [
+    "https://www.linkedin.com/*",
+    "https://jobs.pixel-studios.com/*",
+    "http://localhost:3000/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Sync to Pixel Studios HR"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.linkedin.com/hiring/*",
+        "https://www.linkedin.com/jobs/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

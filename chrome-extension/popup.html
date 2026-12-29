@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pixel Studios HR Sync</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="brand">
+        <span class="dot"></span>
+        <span>Pixel Studios <strong>HR Sync</strong></span>
+      </div>
+      <button id="settingsToggle" class="icon-btn" title="Settings">⚙</button>
+    </header>
+
+    <!-- Settings panel -->
+    <section id="settingsPanel" class="panel hidden">
+      <label class="label">Dashboard Server URL</label>
+      <input id="serverUrl" type="url" placeholder="https://jobs.pixel-studios.com" />
+
+      <label class="label">Sync API Key</label>
+      <input id="syncKey" type="password" placeholder="px-sync-..." />
+
+      <button id="saveSettingsBtn" class="btn btn-primary full">Save Connection</button>
+      <div id="settingsMsg" class="msg"></div>
+    </section>
+
+    <!-- Main sync view -->
+    <main id="mainPanel" class="panel">
+      <div id="statusBox" class="status-box">Checking current LinkedIn tab...</div>
+
+      <div id="matchSection" class="hidden space">
+        <div class="match-banner">
+          <div class="match-row">
+            <span class="tag">LinkedIn</span>
+            <span id="liJobTitle" class="match-title">—</span>
+          </div>
+          <div class="arrow">↓</div>
+          <div class="match-row">
+            <span class="tag tag-orange">Pixel HR</span>
+            <select id="jobSelect"></select>
+          </div>
+        </div>
+
+        <label id="linkWrap" class="checkbox-row hidden">
+          <input id="linkJobCheckbox" type="checkbox" checked />
+          <span>Link this LinkedIn Job ID for future auto-match</span>
+        </label>
+
+        <div id="countsRow" class="counts-row"></div>
+
+        <button id="syncBtn" class="btn btn-orange full">
+          Sync New Resumes (max 25)
+        </button>
+
+        <button id="retryBtn" class="btn btn-outline full hidden">
+          Retry Failed Only
+        </button>
+
+        <div id="progressWrap" class="hidden space-sm">
+          <div class="progress-bar">
+            <div id="progressFill" class="progress-fill"></div>
+          </div>
+          <div id="progressText" class="progress-text"></div>
+        </div>
+
+        <div id="logBox" class="log-box hidden"></div>
+      </div>
+    </main>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

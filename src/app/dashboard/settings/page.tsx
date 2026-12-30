@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, Save, Clock } from "lucide-react";
+import { Loader2, Save, Clock, Download, Chrome } from "lucide-react";
 import { formatDateTime } from "@/lib/utils";
 
 interface SettingsPayload {
@@ -166,6 +166,36 @@ export default function SettingsPage() {
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
             Save
           </button>
+        </div>
+      </div>
+
+      {/* Chrome Extension Download Card */}
+      <div className="rounded-2xl border border-neutral-200 bg-white p-6 space-y-3">
+        <div className="flex items-start gap-3">
+          <div className="p-2 rounded-lg bg-neutral-100 text-[#111111]">
+            <Chrome className="w-5 h-5" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h2 className="text-base font-semibold text-[#111111]">
+              1-Click LinkedIn Chrome Extension
+            </h2>
+            <p className="text-xs text-neutral-500 mt-0.5 leading-relaxed">
+              Download the extension ZIP, extract it, open <code className="bg-neutral-100 px-1 rounded">chrome://extensions</code>, enable <strong>Developer mode</strong>, and click <strong>Load unpacked</strong>.
+            </p>
+          </div>
+        </div>
+        <div className="pt-1 flex flex-wrap items-center gap-3">
+          <a
+            href="/pixel-hr-sync.zip"
+            download="pixel-hr-sync.zip"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#111111] text-white text-sm font-medium hover:bg-[#F27127] transition"
+          >
+            <Download className="w-4 h-4" />
+            Download Chrome Extension (.zip)
+          </a>
+          <span className="text-xs text-neutral-500">
+            Direct link: <code className="bg-neutral-100 px-1.5 py-0.5 rounded">https://jobs.pixel-studios.com/pixel-hr-sync.zip</code>
+          </span>
         </div>
       </div>
     </div>
